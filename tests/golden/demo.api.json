@@ -1,0 +1,1663 @@
+{
+  "name": "Demo",
+  "prefix": "DEMO",
+  "namespace": "demo",
+  "package": "xsb_demo",
+  "generator": "XsigmaBind 0.1.0",
+  "headers": [
+    "demo/calendar.h",
+    "demo/date.h",
+    "demo/demo_export.h",
+    "demo/point.h",
+    "demo/shape.h"
+  ],
+  "classes": [
+    {
+      "qualname": "demo::circle",
+      "name": "circle",
+      "exposed_name": "circle",
+      "header": "demo/shape.h",
+      "bases": [
+        {
+          "name": "demo::shape",
+          "exposed": true
+        }
+      ],
+      "polymorphic": true,
+      "final": true,
+      "default_constructible": true,
+      "constructors": [
+        {
+          "name": "circle",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "params": [
+            {
+              "name": "radius",
+              "type": {
+                "category": "builtin",
+                "cpp": "double"
+              },
+              "default": "1.0",
+              "default_spelling": "1.0"
+            },
+            {
+              "name": "c",
+              "type": {
+                "category": "enum",
+                "cpp": "demo::color_enum",
+                "name": "demo::color_enum"
+              },
+              "default": "demo::color_enum::BLUE",
+              "default_spelling": "color_enum::BLUE"
+            }
+          ],
+          "location": {
+            "file": "demo/shape.h",
+            "line": 57
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "area",
+          "exposed_name": "area",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "const": true,
+          "virtual": true,
+          "location": {
+            "file": "demo/shape.h",
+            "line": 59
+          }
+        },
+        {
+          "name": "name",
+          "exposed_name": "name",
+          "kind": "method",
+          "returns": {
+            "category": "string",
+            "cpp": "std::string"
+          },
+          "const": true,
+          "virtual": true,
+          "location": {
+            "file": "demo/shape.h",
+            "line": 60
+          }
+        },
+        {
+          "name": "radius",
+          "exposed_name": "radius",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "const": true,
+          "noexcept": true,
+          "location": {
+            "file": "demo/shape.h",
+            "line": 61
+          }
+        },
+        {
+          "name": "operator==",
+          "exposed_name": "operator==",
+          "kind": "operator",
+          "params": [
+            {
+              "name": "other",
+              "type": {
+                "category": "record",
+                "cpp": "const demo::circle&",
+                "name": "demo::circle",
+                "const": true,
+                "ref": "lvalue"
+              }
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "bool"
+          },
+          "const": true,
+          "noexcept": true,
+          "location": {
+            "file": "demo/shape.h",
+            "line": 62
+          }
+        }
+      ],
+      "effective_bases": [
+        "demo::shape"
+      ],
+      "ancestors": [
+        "demo::shape"
+      ],
+      "in_hierarchy": true,
+      "location": {
+        "file": "demo/shape.h",
+        "line": 54
+      }
+    },
+    {
+      "qualname": "demo::date",
+      "name": "date",
+      "exposed_name": "date",
+      "header": "demo/date.h",
+      "kind": "value",
+      "value_kind": "ymd",
+      "default_constructible": true,
+      "constructors": [
+        {
+          "name": "date",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "overload_suffix": "void",
+          "doc": {
+            "brief": "Invalid date (maps to None)."
+          },
+          "location": {
+            "file": "demo/date.h",
+            "line": 15
+          }
+        },
+        {
+          "name": "date",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "params": [
+            {
+              "name": "y",
+              "type": {
+                "category": "builtin",
+                "cpp": "int"
+              }
+            },
+            {
+              "name": "m",
+              "type": {
+                "category": "builtin",
+                "cpp": "int"
+              }
+            },
+            {
+              "name": "d",
+              "type": {
+                "category": "builtin",
+                "cpp": "int"
+              }
+            }
+          ],
+          "overload_suffix": "int_int_int",
+          "location": {
+            "file": "demo/date.h",
+            "line": 16
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "invalid",
+          "exposed_name": "invalid",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "bool"
+          },
+          "const": true,
+          "noexcept": true,
+          "location": {
+            "file": "demo/date.h",
+            "line": 18
+          }
+        },
+        {
+          "name": "year",
+          "exposed_name": "year",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "int"
+          },
+          "const": true,
+          "noexcept": true,
+          "location": {
+            "file": "demo/date.h",
+            "line": 19
+          }
+        },
+        {
+          "name": "month",
+          "exposed_name": "month",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "int"
+          },
+          "const": true,
+          "noexcept": true,
+          "location": {
+            "file": "demo/date.h",
+            "line": 20
+          }
+        },
+        {
+          "name": "day",
+          "exposed_name": "day",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "int"
+          },
+          "const": true,
+          "noexcept": true,
+          "location": {
+            "file": "demo/date.h",
+            "line": 21
+          }
+        },
+        {
+          "name": "weekday",
+          "exposed_name": "weekday",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "int"
+          },
+          "const": true,
+          "noexcept": true,
+          "doc": {
+            "brief": "0 = Monday ... 6 = Sunday."
+          },
+          "location": {
+            "file": "demo/date.h",
+            "line": 23
+          }
+        },
+        {
+          "name": "add_days",
+          "exposed_name": "add_days",
+          "kind": "method",
+          "params": [
+            {
+              "name": "n",
+              "type": {
+                "category": "builtin",
+                "cpp": "int"
+              }
+            }
+          ],
+          "returns": {
+            "category": "record",
+            "cpp": "demo::date",
+            "name": "demo::date"
+          },
+          "const": true,
+          "location": {
+            "file": "demo/date.h",
+            "line": 24
+          }
+        }
+      ],
+      "doc": {
+        "brief": "Calendar date; crosses into Python as datetime.date (VALUE ymd)."
+      },
+      "location": {
+        "file": "demo/date.h",
+        "line": 11
+      }
+    },
+    {
+      "qualname": "demo::exchange_calendar",
+      "name": "exchange_calendar",
+      "exposed_name": "exchange_calendar",
+      "header": "demo/calendar.h",
+      "bases": [
+        {
+          "name": "demo::holiday_source",
+          "exposed": true
+        },
+        {
+          "name": "demo::weekend_rule",
+          "exposed": true
+        },
+        {
+          "name": "demo::named_base"
+        }
+      ],
+      "polymorphic": true,
+      "default_constructible": true,
+      "constructors": [
+        {
+          "name": "exchange_calendar",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "location": {
+            "file": "demo/calendar.h",
+            "line": 38
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "is_holiday",
+          "exposed_name": "is_holiday",
+          "kind": "method",
+          "params": [
+            {
+              "name": "d",
+              "type": {
+                "category": "record",
+                "cpp": "const demo::date&",
+                "name": "demo::date",
+                "const": true,
+                "ref": "lvalue"
+              }
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "bool"
+          },
+          "const": true,
+          "virtual": true,
+          "location": {
+            "file": "demo/calendar.h",
+            "line": 40
+          }
+        },
+        {
+          "name": "is_weekend",
+          "exposed_name": "is_weekend",
+          "kind": "method",
+          "params": [
+            {
+              "name": "d",
+              "type": {
+                "category": "record",
+                "cpp": "const demo::date&",
+                "name": "demo::date",
+                "const": true,
+                "ref": "lvalue"
+              }
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "bool"
+          },
+          "const": true,
+          "virtual": true,
+          "location": {
+            "file": "demo/calendar.h",
+            "line": 41
+          }
+        },
+        {
+          "name": "is_business_day",
+          "exposed_name": "is_business_day",
+          "kind": "method",
+          "params": [
+            {
+              "name": "d",
+              "type": {
+                "category": "record",
+                "cpp": "const demo::date&",
+                "name": "demo::date",
+                "const": true,
+                "ref": "lvalue"
+              }
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "bool"
+          },
+          "const": true,
+          "location": {
+            "file": "demo/calendar.h",
+            "line": 42
+          }
+        },
+        {
+          "name": "label",
+          "exposed_name": "label",
+          "kind": "method",
+          "returns": {
+            "category": "string",
+            "cpp": "std::string"
+          },
+          "const": true,
+          "inherited_from": "demo::named_base",
+          "location": {
+            "file": "demo/calendar.h",
+            "line": 28
+          }
+        }
+      ],
+      "effective_bases": [
+        "demo::holiday_source",
+        "demo::weekend_rule"
+      ],
+      "ancestors": [
+        "demo::holiday_source",
+        "demo::weekend_rule"
+      ],
+      "in_hierarchy": true,
+      "doc": {
+        "brief": "Multiple inheritance: two exposed interfaces plus an unexposed helper base."
+      },
+      "location": {
+        "file": "demo/calendar.h",
+        "line": 35
+      }
+    },
+    {
+      "qualname": "demo::holiday_source",
+      "name": "holiday_source",
+      "exposed_name": "holiday_source",
+      "header": "demo/calendar.h",
+      "abstract": true,
+      "extensible": true,
+      "polymorphic": true,
+      "has_virtual_destructor": true,
+      "constructors": [
+        {
+          "name": "holiday_source",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "location": {
+            "file": "demo/calendar.h",
+            "line": 10
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "is_holiday",
+          "exposed_name": "is_holiday",
+          "kind": "method",
+          "params": [
+            {
+              "name": "d",
+              "type": {
+                "category": "record",
+                "cpp": "const demo::date&",
+                "name": "demo::date",
+                "const": true,
+                "ref": "lvalue"
+              }
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "bool"
+          },
+          "const": true,
+          "virtual": true,
+          "pure": true,
+          "location": {
+            "file": "demo/calendar.h",
+            "line": 14
+          }
+        }
+      ],
+      "in_hierarchy": true,
+      "location": {
+        "file": "demo/calendar.h",
+        "line": 10
+      }
+    },
+    {
+      "qualname": "demo::point",
+      "name": "point",
+      "exposed_name": "point",
+      "header": "demo/point.h",
+      "default_constructible": true,
+      "constructors": [
+        {
+          "name": "point",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "overload_suffix": "void",
+          "location": {
+            "file": "demo/point.h",
+            "line": 17
+          }
+        },
+        {
+          "name": "point",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "params": [
+            {
+              "name": "x",
+              "type": {
+                "category": "builtin",
+                "cpp": "double"
+              }
+            },
+            {
+              "name": "y",
+              "type": {
+                "category": "builtin",
+                "cpp": "double"
+              }
+            }
+          ],
+          "overload_suffix": "double_double",
+          "location": {
+            "file": "demo/point.h",
+            "line": 18
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "operator+",
+          "exposed_name": "operator+",
+          "kind": "operator",
+          "params": [
+            {
+              "name": "o",
+              "type": {
+                "category": "record",
+                "cpp": "const demo::point&",
+                "name": "demo::point",
+                "const": true,
+                "ref": "lvalue"
+              }
+            }
+          ],
+          "returns": {
+            "category": "record",
+            "cpp": "demo::point",
+            "name": "demo::point"
+          },
+          "const": true,
+          "location": {
+            "file": "demo/point.h",
+            "line": 20
+          }
+        },
+        {
+          "name": "operator-",
+          "exposed_name": "operator-",
+          "kind": "operator",
+          "returns": {
+            "category": "record",
+            "cpp": "demo::point",
+            "name": "demo::point"
+          },
+          "const": true,
+          "location": {
+            "file": "demo/point.h",
+            "line": 21
+          }
+        },
+        {
+          "name": "operator==",
+          "exposed_name": "operator==",
+          "kind": "operator",
+          "params": [
+            {
+              "name": "arg0",
+              "type": {
+                "category": "record",
+                "cpp": "const demo::point&",
+                "name": "demo::point",
+                "const": true,
+                "ref": "lvalue"
+              }
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "bool"
+          },
+          "const": true,
+          "location": {
+            "file": "demo/point.h",
+            "line": 22
+          }
+        },
+        {
+          "name": "to_string",
+          "exposed_name": "to_string",
+          "kind": "method",
+          "returns": {
+            "category": "string",
+            "cpp": "std::string"
+          },
+          "const": true,
+          "location": {
+            "file": "demo/point.h",
+            "line": 23
+          }
+        },
+        {
+          "name": "norm",
+          "exposed_name": "norm",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "const": true,
+          "excel": "DEMO.POINT.NORM",
+          "overload_suffix": "void",
+          "location": {
+            "file": "demo/point.h",
+            "line": 25
+          }
+        },
+        {
+          "name": "norm",
+          "exposed_name": "norm",
+          "kind": "method",
+          "params": [
+            {
+              "name": "p",
+              "type": {
+                "category": "builtin",
+                "cpp": "double"
+              }
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "const": true,
+          "excel": "DEMO.POINT.NORMP",
+          "overload_suffix": "double",
+          "location": {
+            "file": "demo/point.h",
+            "line": 26
+          }
+        },
+        {
+          "name": "origin",
+          "exposed_name": "origin",
+          "kind": "static",
+          "returns": {
+            "category": "record",
+            "cpp": "demo::point",
+            "name": "demo::point"
+          },
+          "location": {
+            "file": "demo/point.h",
+            "line": 27
+          }
+        }
+      ],
+      "fields": [
+        {
+          "name": "x_",
+          "exposed_name": "x_",
+          "type": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "location": {
+            "file": "demo/point.h",
+            "line": 14
+          }
+        },
+        {
+          "name": "y_",
+          "exposed_name": "y_",
+          "type": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "location": {
+            "file": "demo/point.h",
+            "line": 15
+          }
+        }
+      ],
+      "doc": {
+        "brief": "A point in the plane: overloads, operators, fields and static methods."
+      },
+      "location": {
+        "file": "demo/point.h",
+        "line": 12
+      }
+    },
+    {
+      "qualname": "demo::shape",
+      "name": "shape",
+      "exposed_name": "shape",
+      "header": "demo/shape.h",
+      "abstract": true,
+      "extensible": true,
+      "polymorphic": true,
+      "has_virtual_destructor": true,
+      "constructors": [
+        {
+          "name": "shape",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "access": "protected",
+          "overload_suffix": "void",
+          "location": {
+            "file": "demo/shape.h",
+            "line": 47
+          }
+        },
+        {
+          "name": "shape",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "params": [
+            {
+              "name": "c",
+              "type": {
+                "category": "enum",
+                "cpp": "demo::color_enum",
+                "name": "demo::color_enum"
+              }
+            }
+          ],
+          "access": "protected",
+          "overload_suffix": "color_enum",
+          "location": {
+            "file": "demo/shape.h",
+            "line": 48
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "area",
+          "exposed_name": "area",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "const": true,
+          "virtual": true,
+          "pure": true,
+          "doc": {
+            "brief": "Area of the shape."
+          },
+          "location": {
+            "file": "demo/shape.h",
+            "line": 31
+          }
+        },
+        {
+          "name": "name",
+          "exposed_name": "name",
+          "kind": "method",
+          "returns": {
+            "category": "string",
+            "cpp": "std::string"
+          },
+          "const": true,
+          "virtual": true,
+          "doc": {
+            "brief": "Human-readable name."
+          },
+          "location": {
+            "file": "demo/shape.h",
+            "line": 33
+          }
+        },
+        {
+          "name": "sides",
+          "exposed_name": "sides",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "int"
+          },
+          "const": true,
+          "noexcept": true,
+          "virtual": true,
+          "doc": {
+            "brief": "Number of sides (0 for curves)."
+          },
+          "location": {
+            "file": "demo/shape.h",
+            "line": 35
+          }
+        },
+        {
+          "name": "scaled_area",
+          "exposed_name": "scaled_area",
+          "kind": "method",
+          "params": [
+            {
+              "name": "factor",
+              "type": {
+                "category": "builtin",
+                "cpp": "double"
+              },
+              "default": "2.0",
+              "default_spelling": "2.0"
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "const": true,
+          "doc": {
+            "brief": "Area multiplied by a factor; calls the virtual area() from C++.",
+            "params": {
+              "factor": "Scale factor."
+            }
+          },
+          "location": {
+            "file": "demo/shape.h",
+            "line": 41
+          }
+        },
+        {
+          "name": "color",
+          "exposed_name": "color",
+          "kind": "method",
+          "returns": {
+            "category": "enum",
+            "cpp": "demo::color_enum",
+            "name": "demo::color_enum"
+          },
+          "const": true,
+          "noexcept": true,
+          "property": true,
+          "location": {
+            "file": "demo/shape.h",
+            "line": 43
+          }
+        },
+        {
+          "name": "set_color",
+          "exposed_name": "set_color",
+          "kind": "method",
+          "params": [
+            {
+              "name": "c",
+              "type": {
+                "category": "enum",
+                "cpp": "demo::color_enum",
+                "name": "demo::color_enum"
+              }
+            }
+          ],
+          "noexcept": true,
+          "location": {
+            "file": "demo/shape.h",
+            "line": 44
+          }
+        }
+      ],
+      "in_hierarchy": true,
+      "doc": {
+        "brief": "A 2-D shape.",
+        "text": "Scripts may implement it (EXTENSIBLE) and register the result by name."
+      },
+      "location": {
+        "file": "demo/shape.h",
+        "line": 25
+      }
+    },
+    {
+      "qualname": "demo::shape_registry",
+      "name": "shape_registry",
+      "exposed_name": "shape_registry",
+      "header": "demo/shape.h",
+      "default_constructible": true,
+      "constructors": [
+        {
+          "name": "shape_registry",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "location": {
+            "file": "demo/shape.h",
+            "line": 71
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "register_shape",
+          "exposed_name": "register_shape",
+          "kind": "static",
+          "params": [
+            {
+              "name": "key",
+              "type": {
+                "category": "string",
+                "cpp": "const std::string&",
+                "const": true,
+                "ref": "lvalue"
+              }
+            },
+            {
+              "name": "value",
+              "type": {
+                "category": "shared_ptr",
+                "cpp": "std::shared_ptr<const demo::shape>",
+                "args": [
+                  {
+                    "category": "record",
+                    "cpp": "const demo::shape",
+                    "name": "demo::shape",
+                    "const": true
+                  }
+                ]
+              }
+            }
+          ],
+          "location": {
+            "file": "demo/shape.h",
+            "line": 74
+          }
+        },
+        {
+          "name": "unregister_shape",
+          "exposed_name": "unregister_shape",
+          "kind": "static",
+          "params": [
+            {
+              "name": "key",
+              "type": {
+                "category": "string",
+                "cpp": "const std::string&",
+                "const": true,
+                "ref": "lvalue"
+              }
+            }
+          ],
+          "location": {
+            "file": "demo/shape.h",
+            "line": 75
+          }
+        },
+        {
+          "name": "is_registered",
+          "exposed_name": "is_registered",
+          "kind": "static",
+          "params": [
+            {
+              "name": "key",
+              "type": {
+                "category": "string",
+                "cpp": "const std::string&",
+                "const": true,
+                "ref": "lvalue"
+              }
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "bool"
+          },
+          "location": {
+            "file": "demo/shape.h",
+            "line": 76
+          }
+        },
+        {
+          "name": "from_string",
+          "exposed_name": "from_string",
+          "kind": "static",
+          "params": [
+            {
+              "name": "key",
+              "type": {
+                "category": "string",
+                "cpp": "const std::string&",
+                "const": true,
+                "ref": "lvalue"
+              }
+            }
+          ],
+          "returns": {
+            "category": "shared_ptr",
+            "cpp": "std::shared_ptr<const demo::shape>",
+            "args": [
+              {
+                "category": "record",
+                "cpp": "const demo::shape",
+                "name": "demo::shape",
+                "const": true
+              }
+            ]
+          },
+          "location": {
+            "file": "demo/shape.h",
+            "line": 77
+          }
+        },
+        {
+          "name": "names",
+          "exposed_name": "names",
+          "kind": "static",
+          "returns": {
+            "category": "vector",
+            "cpp": "std::vector<std::string>",
+            "args": [
+              {
+                "category": "string",
+                "cpp": "std::string"
+              }
+            ]
+          },
+          "location": {
+            "file": "demo/shape.h",
+            "line": 78
+          }
+        },
+        {
+          "name": "total_area",
+          "exposed_name": "total_area",
+          "kind": "static",
+          "returns": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "doc": {
+            "brief": "Sum of the areas of every registered shape (calls into scripts)."
+          },
+          "location": {
+            "file": "demo/shape.h",
+            "line": 80
+          }
+        },
+        {
+          "name": "total_area_parallel",
+          "exposed_name": "total_area_parallel",
+          "kind": "static",
+          "params": [
+            {
+              "name": "threads",
+              "type": {
+                "category": "builtin",
+                "cpp": "int"
+              }
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "threadsafe": true,
+          "doc": {
+            "brief": "Same sum, computed on threads C++ worker threads (THREADSAFE: no GIL held)."
+          },
+          "location": {
+            "file": "demo/shape.h",
+            "line": 82
+          }
+        }
+      ],
+      "doc": {
+        "brief": "Shapes registered by name, so C++ code can find implementations written in scripts."
+      },
+      "location": {
+        "file": "demo/shape.h",
+        "line": 71
+      }
+    },
+    {
+      "qualname": "demo::tenor",
+      "name": "tenor",
+      "exposed_name": "tenor",
+      "header": "demo/date.h",
+      "kind": "value",
+      "value_kind": "string",
+      "default_constructible": true,
+      "constructors": [
+        {
+          "name": "tenor",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "overload_suffix": "void",
+          "location": {
+            "file": "demo/date.h",
+            "line": 36
+          }
+        },
+        {
+          "name": "tenor",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "params": [
+            {
+              "name": "n",
+              "type": {
+                "category": "builtin",
+                "cpp": "int"
+              }
+            },
+            {
+              "name": "unit",
+              "type": {
+                "category": "builtin",
+                "cpp": "char"
+              }
+            }
+          ],
+          "overload_suffix": "int_char",
+          "location": {
+            "file": "demo/date.h",
+            "line": 37
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "from_string",
+          "exposed_name": "from_string",
+          "kind": "static",
+          "params": [
+            {
+              "name": "text",
+              "type": {
+                "category": "string_view",
+                "cpp": "std::string_view"
+              }
+            }
+          ],
+          "returns": {
+            "category": "record",
+            "cpp": "demo::tenor",
+            "name": "demo::tenor"
+          },
+          "doc": {
+            "brief": "Raises: std::invalid_argument on malformed text."
+          },
+          "location": {
+            "file": "demo/date.h",
+            "line": 40
+          }
+        },
+        {
+          "name": "to_string",
+          "exposed_name": "to_string",
+          "kind": "method",
+          "returns": {
+            "category": "string",
+            "cpp": "std::string"
+          },
+          "const": true,
+          "location": {
+            "file": "demo/date.h",
+            "line": 41
+          }
+        },
+        {
+          "name": "n",
+          "exposed_name": "n",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "int"
+          },
+          "const": true,
+          "noexcept": true,
+          "location": {
+            "file": "demo/date.h",
+            "line": 42
+          }
+        },
+        {
+          "name": "unit",
+          "exposed_name": "unit",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "char"
+          },
+          "const": true,
+          "noexcept": true,
+          "location": {
+            "file": "demo/date.h",
+            "line": 43
+          }
+        }
+      ],
+      "doc": {
+        "brief": "Period such as \"3M\"; crosses into Python as str (VALUE string)."
+      },
+      "location": {
+        "file": "demo/date.h",
+        "line": 33
+      }
+    },
+    {
+      "qualname": "demo::vector_d",
+      "name": "vector_d",
+      "exposed_name": "vector_d",
+      "header": "demo/point.h",
+      "default_constructible": true,
+      "alias_of": "demo::small_vector<double>",
+      "constructors": [
+        {
+          "name": "small_vector<T>",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "overload_suffix": "void",
+          "location": {
+            "file": "demo/point.h",
+            "line": 35
+          }
+        },
+        {
+          "name": "small_vector<T>",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "params": [
+            {
+              "name": "n",
+              "type": {
+                "category": "builtin",
+                "cpp": "std::size_t"
+              }
+            },
+            {
+              "name": "value",
+              "type": {
+                "category": "builtin",
+                "cpp": "double"
+              },
+              "default_spelling": "T{}",
+              "default_opaque": true
+            }
+          ],
+          "overload_suffix": "size_t_double",
+          "location": {
+            "file": "demo/point.h",
+            "line": 36
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "size",
+          "exposed_name": "size",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "std::size_t"
+          },
+          "const": true,
+          "noexcept": true,
+          "location": {
+            "file": "demo/point.h",
+            "line": 38
+          }
+        },
+        {
+          "name": "get",
+          "exposed_name": "get",
+          "kind": "method",
+          "params": [
+            {
+              "name": "i",
+              "type": {
+                "category": "builtin",
+                "cpp": "std::size_t"
+              }
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "const": true,
+          "location": {
+            "file": "demo/point.h",
+            "line": 39
+          }
+        },
+        {
+          "name": "set",
+          "exposed_name": "set",
+          "kind": "method",
+          "params": [
+            {
+              "name": "i",
+              "type": {
+                "category": "builtin",
+                "cpp": "std::size_t"
+              }
+            },
+            {
+              "name": "value",
+              "type": {
+                "category": "builtin",
+                "cpp": "double"
+              }
+            }
+          ],
+          "location": {
+            "file": "demo/point.h",
+            "line": 40
+          }
+        },
+        {
+          "name": "sum",
+          "exposed_name": "sum",
+          "kind": "method",
+          "returns": {
+            "category": "builtin",
+            "cpp": "double"
+          },
+          "const": true,
+          "location": {
+            "file": "demo/point.h",
+            "line": 41
+          }
+        }
+      ],
+      "location": {
+        "file": "demo/point.h",
+        "line": 53
+      }
+    },
+    {
+      "qualname": "demo::weekend_rule",
+      "name": "weekend_rule",
+      "exposed_name": "weekend_rule",
+      "header": "demo/calendar.h",
+      "abstract": true,
+      "extensible": true,
+      "polymorphic": true,
+      "has_virtual_destructor": true,
+      "constructors": [
+        {
+          "name": "weekend_rule",
+          "exposed_name": "__init__",
+          "kind": "constructor",
+          "location": {
+            "file": "demo/calendar.h",
+            "line": 17
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "is_weekend",
+          "exposed_name": "is_weekend",
+          "kind": "method",
+          "params": [
+            {
+              "name": "d",
+              "type": {
+                "category": "record",
+                "cpp": "const demo::date&",
+                "name": "demo::date",
+                "const": true,
+                "ref": "lvalue"
+              }
+            }
+          ],
+          "returns": {
+            "category": "builtin",
+            "cpp": "bool"
+          },
+          "const": true,
+          "virtual": true,
+          "pure": true,
+          "location": {
+            "file": "demo/calendar.h",
+            "line": 21
+          }
+        }
+      ],
+      "in_hierarchy": true,
+      "location": {
+        "file": "demo/calendar.h",
+        "line": 17
+      }
+    }
+  ],
+  "enums": [
+    {
+      "qualname": "demo::color_enum",
+      "name": "color_enum",
+      "exposed_name": "color",
+      "header": "demo/shape.h",
+      "values": [
+        {
+          "name": "RED",
+          "value": 0,
+          "doc": "Red."
+        },
+        {
+          "name": "GREEN",
+          "value": 1,
+          "doc": "Green."
+        },
+        {
+          "name": "BLUE",
+          "value": 2,
+          "doc": "Blue."
+        }
+      ],
+      "location": {
+        "file": "demo/shape.h",
+        "line": 13
+      }
+    }
+  ],
+  "functions": [
+    {
+      "name": "apply_twice",
+      "exposed_name": "apply_twice",
+      "kind": "function",
+      "params": [
+        {
+          "name": "f",
+          "type": {
+            "category": "function",
+            "cpp": "const std::function<double(double)>&",
+            "const": true,
+            "ref": "lvalue",
+            "args": [
+              {
+                "category": "builtin",
+                "cpp": "double"
+              },
+              {
+                "category": "builtin",
+                "cpp": "double"
+              }
+            ]
+          }
+        },
+        {
+          "name": "x",
+          "type": {
+            "category": "builtin",
+            "cpp": "double"
+          }
+        }
+      ],
+      "returns": {
+        "category": "builtin",
+        "cpp": "double"
+      },
+      "qualname": "demo::apply_twice",
+      "doc": {
+        "brief": "f(f(x)): exercises std::function callbacks from scripts."
+      },
+      "location": {
+        "file": "demo/shape.h",
+        "line": 88
+      }
+    },
+    {
+      "name": "check_holiday",
+      "exposed_name": "check_holiday",
+      "kind": "function",
+      "params": [
+        {
+          "name": "source",
+          "type": {
+            "category": "record",
+            "cpp": "const demo::holiday_source&",
+            "name": "demo::holiday_source",
+            "const": true,
+            "ref": "lvalue"
+          }
+        },
+        {
+          "name": "d",
+          "type": {
+            "category": "record",
+            "cpp": "const demo::date&",
+            "name": "demo::date",
+            "const": true,
+            "ref": "lvalue"
+          }
+        }
+      ],
+      "returns": {
+        "category": "builtin",
+        "cpp": "bool"
+      },
+      "qualname": "demo::check_holiday",
+      "doc": {
+        "brief": "Takes a base-class reference: any derived object (C++ or script) is accepted."
+      },
+      "location": {
+        "file": "demo/calendar.h",
+        "line": 46
+      }
+    },
+    {
+      "name": "double_tenor",
+      "exposed_name": "double_tenor",
+      "kind": "function",
+      "params": [
+        {
+          "name": "t",
+          "type": {
+            "category": "record",
+            "cpp": "const demo::tenor&",
+            "name": "demo::tenor",
+            "const": true,
+            "ref": "lvalue"
+          }
+        }
+      ],
+      "returns": {
+        "category": "record",
+        "cpp": "demo::tenor",
+        "name": "demo::tenor"
+      },
+      "qualname": "demo::double_tenor",
+      "doc": {
+        "brief": "Doubles the count of a tenor (\"3M\" -> \"6M\")."
+      },
+      "location": {
+        "file": "demo/shape.h",
+        "line": 92
+      }
+    },
+    {
+      "name": "next_weekday",
+      "exposed_name": "next_weekday",
+      "kind": "function",
+      "params": [
+        {
+          "name": "d",
+          "type": {
+            "category": "record",
+            "cpp": "const demo::date&",
+            "name": "demo::date",
+            "const": true,
+            "ref": "lvalue"
+          }
+        },
+        {
+          "name": "lag",
+          "type": {
+            "category": "optional",
+            "cpp": "std::optional<int>",
+            "args": [
+              {
+                "category": "builtin",
+                "cpp": "int"
+              }
+            ]
+          },
+          "default": "std::nullopt",
+          "default_spelling": "std::nullopt"
+        }
+      ],
+      "returns": {
+        "category": "optional",
+        "cpp": "std::optional<demo::date>",
+        "args": [
+          {
+            "category": "record",
+            "cpp": "demo::date",
+            "name": "demo::date"
+          }
+        ]
+      },
+      "qualname": "demo::next_weekday",
+      "doc": {
+        "brief": "The next weekday after d, shifted by lag extra days when given."
+      },
+      "location": {
+        "file": "demo/shape.h",
+        "line": 90
+      }
+    },
+    {
+      "name": "total_area",
+      "exposed_name": "total_area",
+      "kind": "function",
+      "params": [
+        {
+          "name": "shapes",
+          "type": {
+            "category": "vector",
+            "cpp": "const std::vector<std::shared_ptr<const demo::shape>>&",
+            "const": true,
+            "ref": "lvalue",
+            "args": [
+              {
+                "category": "shared_ptr",
+                "cpp": "std::shared_ptr<const demo::shape>",
+                "args": [
+                  {
+                    "category": "record",
+                    "cpp": "const demo::shape",
+                    "name": "demo::shape",
+                    "const": true
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "returns": {
+        "category": "builtin",
+        "cpp": "double"
+      },
+      "qualname": "demo::total_area",
+      "doc": {
+        "brief": "Sum of the areas of shapes."
+      },
+      "location": {
+        "file": "demo/shape.h",
+        "line": 86
+      }
+    }
+  ]
+}

@@ -1,0 +1,221 @@
+"""Build-time checks (plan sections 2.5, 4.1 and 4.2).
+
+These checks are what keep the bindings in sync with the C++ API: an exposed member
+that starts using a type the bindings cannot represent fails the build with the
+annotation to add, instead of silently disappearing from one language.
+"""
+
+from __future__ import annotations
+
+from xsigma_bind import plugins
+from xsigma_bind.diagnostics import Diagnostic, DiagnosticSink
+from xsigma_bind.model import naming
+from xsigma_bind.model.api import Class, Function, Location, Module, TypeIndex, TypeRef
+
+#: Pure-virtual methods beyond which a script subclass becomes tedious to write.
+MAX_PURE_VIRTUALS = 3
+
+
+def _accepted_by_mapper(t: TypeRef) -> bool:
+    return any(m.accepts(t) for m in plugins.type_mappers())
+
+
+def check_type(t: TypeRef, where: str, loc: Location, index: TypeIndex, prefix: str,
+               sink: DiagnosticSink) -> None:
+    hide = f"{prefix}_HIDE the member"
+    for x in t.walk():
+        if _accepted_by_mapper(x):
+            return
+        if x.category == "unsupported":
+            if x.reason == "auto return type":
+                sink.error(f"{where} has an `auto` return type", loc.file, loc.line,
+                           hint=f"declare a concrete return type, or {hide}")
+            else:
+                sink.error(f"{where} uses {x.cpp}: {x.reason}", loc.file, loc.line, hint=hide)
+            return
+        if x.category in ("record", "enum") and x.name not in index.classes \
+                and x.name not in index.enums:
+            if x.name.startswith("std::"):
+                sink.error(f"{where} uses {x.name}, which the bindings do not support",
+                           loc.file, loc.line, hint=hide)
+            else:
+                short = x.name.split("::")[-1]
+                sink.error(f"{where} uses {short}, which is not exposed", loc.file, loc.line,
+                           hint=f"mark {x.name} {prefix}_EXPOSE or {hide}")
+            return
+        if x.category == "record" and x.ref == "pointer":
+            target = index.classes.get(x.name)
+            if target is not None and target.kind == "value":
+                sink.error(f"{where} takes a pointer to VALUE type {x.name}", loc.file,
+                           loc.line, hint="pass it by value or const reference")
+                return
+
+
+def _check_function(fn: Function, owner: str, index: TypeIndex, prefix: str,
+                    sink: DiagnosticSink) -> None:
+    where = f"{owner}::{fn.name}" if owner else fn.qualname or fn.name
+    for p in fn.params:
+        check_type(p.type, where, fn.location, index, prefix, sink)
+    if fn.kind != "constructor":
+        check_type(fn.returns, where, fn.location, index, prefix, sink)
+
+
+def _check_value_class(cls: Class, sink: DiagnosticSink, prefix: str) -> None:
+    kinds = plugins.value_kinds()
+    kind = kinds.get(cls.value_kind or "")
+    if kind is None:
+        sink.error(f"{cls.qualname} uses unknown value kind '{cls.value_kind}'",
+                   cls.location.file, cls.location.line,
+                   hint=f"use one of {', '.join(sorted(kinds))}, or install a plugin that "
+                        "registers it under xsigma_bind.value_kinds")
+        return
+    missing = kind.missing(cls)
+    if missing:
+        sink.error(f"{cls.qualname} is {prefix}_VALUE({kind.name}) but lacks: "
+                   + "; ".join(missing), cls.location.file, cls.location.line,
+                   hint="add the members, or choose another value kind")
+
+
+def _check_extensible(cls: Class, sink: DiagnosticSink) -> None:
+    loc = cls.location
+    if not cls.has_virtual_destructor:
+        sink.error(f"EXTENSIBLE class {cls.qualname} needs a virtual destructor",
+                   loc.file, loc.line, hint=f"add `virtual ~{cls.name}();`")
+    if cls.final:
+        sink.error(f"EXTENSIBLE class {cls.qualname} is final", loc.file, loc.line)
+    if not any(m.virtual for m in cls.methods):
+        sink.warning(f"EXTENSIBLE class {cls.qualname} has no virtual methods to override",
+                     loc.file, loc.line)
+    pure = [m.name for m in cls.methods if m.pure]
+    if len(pure) > MAX_PURE_VIRTUALS:
+        sink.warning(
+            f"EXTENSIBLE class {cls.qualname} has {len(pure)} pure-virtual methods "
+            f"({', '.join(pure)}); script subclasses must implement all of them",
+            loc.file, loc.line,
+            hint="add a C++ adapter base that implements most of them in terms of one or two")
+
+
+def _public_methods(name: str, index: TypeIndex, seen: set[str] | None = None) \
+        -> dict[str, tuple[str, Location]]:
+    """Script-callable method names of a class and its ancestors -> (declaring class, location)."""
+    seen = seen or set()
+    cls = index.classes.get(name)
+    if cls is None or name in seen:
+        return {}
+    seen.add(name)
+    out: dict[str, tuple[str, Location]] = {}
+    for b in cls.effective_bases:
+        for k, v in _public_methods(b, index, seen).items():
+            out.setdefault(k, v)
+    for m in cls.methods:
+        if not m.override_only and m.kind in ("method", "static"):
+            out[m.exposed_name] = (m.inherited_from or cls.qualname, m.location)
+    return out
+
+
+def _check_name_conflicts(cls: Class, index: TypeIndex, sink: DiagnosticSink, prefix: str) -> None:
+    if len(cls.effective_bases) < 2:
+        return
+    own = {m.exposed_name for m in cls.methods} | set(cls.using_names)
+    origin: dict[str, tuple[str, Location]] = {}
+    for base in cls.effective_bases:
+        for name, (decl, loc) in _public_methods(base, index).items():
+            if name in own:
+                continue
+            if name in origin and origin[name][0] != decl:
+                first = origin[name]
+                sink.error(
+                    f"{cls.qualname} inherits '{name}' from both {first[0]} and {decl}",
+                    cls.location.file, cls.location.line,
+                    hint=f"add `using {first[0].split('::')[-1]}::{name};` to {cls.name}, "
+                         f"rename one with {prefix}_NAME(...), or {prefix}_HIDE it",
+                    related=(f"{first[1]}: first declared here", f"{loc}: also declared here"))
+            origin.setdefault(name, (decl, loc))
+
+
+def _subobject_count(derived: str, target: str, index: TypeIndex) -> int:
+    """How many ``target`` subobjects a ``derived`` object holds (C++ [class.mi])."""
+
+    def bases(name: str) -> list[tuple[str, bool]]:
+        cls = index.classes.get(name)
+        return [(b.name, b.virtual) for b in cls.bases] if cls else []
+
+    def nonvirtual_count(name: str) -> int:
+        return (1 if name == target else 0) + sum(
+            nonvirtual_count(b) for b, virtual in bases(name) if not virtual)
+
+    def virtual_bases(name: str, acc: set[str]) -> set[str]:
+        for b, virtual in bases(name):
+            if virtual:
+                acc.add(b)
+            virtual_bases(b, acc)
+        return acc
+
+    direct = sum(nonvirtual_count(b) for b, virtual in bases(derived) if not virtual)
+    return direct + sum(nonvirtual_count(v) for v in virtual_bases(derived, set()))
+
+
+def _check_diamonds(cls: Class, index: TypeIndex, sink: DiagnosticSink, prefix: str) -> None:
+    for anc in cls.ancestors:
+        n = _subobject_count(cls.qualname, anc, index)
+        if n > 1:
+            sink.error(
+                f"{cls.qualname} contains {n} {anc} subobjects (non-virtual diamond); the "
+                f"conversion to {anc.split('::')[-1]} is ambiguous",
+                cls.location.file, cls.location.line,
+                hint=f"inherit {anc.split('::')[-1]} virtually, or make one path a "
+                     f"non-exposed or non-public base")
+
+
+def _check_excel(module: Module, sink: DiagnosticSink, prefix: str) -> None:
+    def scan(owner: str, fns: list[Function]) -> None:
+        groups: dict[str, list[Function]] = {}
+        for fn in fns:
+            if not fn.override_only and (not fn.only or "excel" in fn.only):
+                groups.setdefault(fn.exposed_name, []).append(fn)
+        for name, group in groups.items():
+            if len(group) > 1:
+                for fn in group:
+                    if not fn.excel:
+                        sink.error(f"{owner}::{fn.name} is overloaded; Excel has no overloading",
+                                   fn.location.file, fn.location.line,
+                                   hint=f"give each overload a name with {prefix}_EXCEL(\"...\")")
+
+    for cls in module.classes:
+        if cls.kind == "handle":
+            scan(cls.qualname, cls.constructors)
+            scan(cls.qualname, cls.methods)
+    scan(module.namespace, module.functions)
+
+
+def validate(module: Module, index: TypeIndex, languages: tuple[str, ...] = ("python",)) \
+        -> list[Diagnostic]:
+    sink = DiagnosticSink()
+    prefix = module.prefix
+    names: dict[str, str] = {}
+    for cls in module.classes:
+        if cls.kind == "value":
+            _check_value_class(cls, sink, prefix)
+            continue
+        scope = cls.qualname.rsplit("::", 1)[0] if "::" in cls.qualname else ""
+        key = f"{scope}::{naming.pascal(cls.exposed_name)}"
+        if key in names:
+            sink.error(f"{cls.qualname} and {names[key]} both bind as "
+                       f"{naming.pascal(cls.exposed_name)}", cls.location.file,
+                       cls.location.line, hint=f"rename one with {prefix}_NAME(\"...\")")
+        names[key] = cls.qualname
+        for fn in cls.all_functions():
+            _check_function(fn, cls.qualname, index, prefix, sink)
+        for f in cls.fields:
+            check_type(f.type, f"{cls.qualname}::{f.name}", f.location, index, prefix, sink)
+        if cls.extensible:
+            _check_extensible(cls, sink)
+        _check_name_conflicts(cls, index, sink, prefix)
+        _check_diamonds(cls, index, sink, prefix)
+    for fn in module.functions:
+        _check_function(fn, "", index, prefix, sink)
+    if "excel" in languages:
+        _check_excel(module, sink, prefix)
+    for validator in plugins.validators():
+        sink.extend(validator(module, index))
+    return sink.items

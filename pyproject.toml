@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xsigma-bind"
+version = "0.1.0"
+description = "Generate Python, C ABI, C#, Java and Excel bindings from annotated C++ headers"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-or-later OR LicenseRef-Commercial"
+dependencies = [
+    "libclang==18.1.1",
+    "jinja2>=3.1,<4",
+    "jsonschema>=4.20,<5",
+    "pyyaml>=6,<7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "mypy>=1.10", "types-PyYAML", "types-jsonschema", "pybind11>=3.0,<4", "ruff>=0.5"]
+
+[project.scripts]
+xsigma-bind = "xsigma_bind.cli:main"
+
+# Built-in backends and value kinds register through the same entry points as
+# third-party plugins (plan section 4.6), so the plugin interface is exercised by
+# every build.
+[project.entry-points."xsigma_bind.backends"]
+python = "xsigma_bind.backends.python:PythonBackend"
+capi = "xsigma_bind.backends.planned:CApiBackend"
+csharp = "xsigma_bind.backends.planned:CSharpBackend"
+java = "xsigma_bind.backends.planned:JavaBackend"
+excel = "xsigma_bind.backends.planned:ExcelBackend"
+
+[project.entry-points."xsigma_bind.value_kinds"]
+ymd = "xsigma_bind.model.value_kinds:YMD"
+string = "xsigma_bind.model.value_kinds:STRING"
+real = "xsigma_bind.model.value_kinds:REAL"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+xsigma_bind = [
+    "py.typed",
+    "cmake/*.cmake",
+    "model/schema/*.json",
+    "backends/python/templates/*.j2",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["e2e: builds and imports a generated pybind11 module (needs CMake, Ninja and a C++20 compiler)"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+extend-exclude = ["tests/fixtures", "tests/golden", "build"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

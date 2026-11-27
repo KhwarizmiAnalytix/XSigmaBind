@@ -1,0 +1,33 @@
+// Annotation macros for the demo fixture library (the block each library adds to its
+// export header; see docs/annotations.md).
+#pragma once
+
+#if defined(__XSIGMA_WRAP__)  // defined only while XsigmaBind parses the headers
+#define DEMO_EXPOSE      __attribute__((annotate("xsigma:expose")))
+#define DEMO_HIDE        __attribute__((annotate("xsigma:hide")))
+#define DEMO_NAME(n)     __attribute__((annotate("xsigma:name=" n)))
+#define DEMO_EXCEL(n)    __attribute__((annotate("xsigma:excel=" n)))
+#define DEMO_ONLY(langs) __attribute__((annotate("xsigma:only=" langs)))
+#define DEMO_PROPERTY    __attribute__((annotate("xsigma:property")))
+#define DEMO_THREADSAFE  __attribute__((annotate("xsigma:threadsafe")))
+#define DEMO_VALUE(kind) __attribute__((annotate("xsigma:value=" #kind)))
+#define DEMO_EXTENSIBLE  __attribute__((annotate("xsigma:extensible")))
+#else
+#define DEMO_EXPOSE
+#define DEMO_HIDE
+#define DEMO_NAME(n)
+#define DEMO_EXCEL(n)
+#define DEMO_ONLY(langs)
+#define DEMO_PROPERTY
+#define DEMO_THREADSAFE
+#define DEMO_VALUE(kind)
+#define DEMO_EXTENSIBLE
+#endif
+
+#include <memory>
+
+namespace demo
+{
+template <typename T>
+using ptr_const = std::shared_ptr<const T>;
+}  // namespace demo

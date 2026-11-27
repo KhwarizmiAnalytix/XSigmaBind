@@ -1,0 +1,94 @@
+"""Plugin discovery through Python entry points (plan section 4.6).
+
+=========================  ===========================================  ====================
+Entry-point group          Object                                       Example
+=========================  ===========================================  ====================
+``xsigma_bind.backends``     class implementing ``backends.Backend``        R, MATLAB, WASM
+``xsigma_bind.value_kinds``  ``model.value_kinds.ValueKind`` instance       ``money``
+``xsigma_bind.type_mappers`` object with ``name`` and ``accepts(TypeRef)``  LinearAlgebra matrix
+``xsigma_bind.validators``   callable ``(Module, TypeIndex) -> [Diagnostic]``  doc-comment policy
+=========================  ===========================================  ====================
+
+The built-in backends and value kinds are registered under the same groups in
+``pyproject.toml``. If the distribution metadata is missing (running from a source
+checkout without ``pip install -e .``), the built-ins are still available.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from functools import cache
+from importlib.metadata import EntryPoint, entry_points
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from xsigma_bind.backends import Backend
+    from xsigma_bind.diagnostics import Diagnostic
+    from xsigma_bind.model.api import Module, TypeIndex, TypeRef
+    from xsigma_bind.model.value_kinds import ValueKind
+
+GROUPS = ("backends", "value_kinds", "type_mappers", "validators")
+
+
+class TypeMapper(Protocol):
+    name: str
+
+    def accepts(self, typeref: TypeRef) -> bool: ...
+
+
+Validator = Callable[["Module", "TypeIndex"], "list[Diagnostic]"]
+
+
+def _entry_points(group: str) -> list[EntryPoint]:
+    return sorted(entry_points(group=f"xsigma_bind.{group}"), key=lambda e: e.name)
+
+
+def _builtin_backends() -> dict[str, type[Backend]]:
+    from xsigma_bind.backends.planned import (
+        CApiBackend,
+        CSharpBackend,
+        ExcelBackend,
+        JavaBackend,
+    )
+    from xsigma_bind.backends.python import PythonBackend
+
+    return {"python": PythonBackend, "capi": CApiBackend, "csharp": CSharpBackend,
+            "java": JavaBackend, "excel": ExcelBackend}
+
+
+@cache
+def backends() -> dict[str, type[Backend]]:
+    found: dict[str, Any] = {ep.name: ep.load() for ep in _entry_points("backends")}
+    for name, cls in _builtin_backends().items():
+        found.setdefault(name, cls)
+    return found
+
+
+@cache
+def value_kinds() -> dict[str, ValueKind]:
+    from xsigma_bind.model.value_kinds import BUILTIN_KINDS
+
+    found: dict[str, Any] = {ep.name: ep.load() for ep in _entry_points("value_kinds")}
+    for name, kind in BUILTIN_KINDS.items():
+        found.setdefault(name, kind)
+    return found
+
+
+@cache
+def type_mappers() -> list[TypeMapper]:
+    return [ep.load() for ep in _entry_points("type_mappers")]
+
+
+@cache
+def validators() -> list[Validator]:
+    return [ep.load() for ep in _entry_points("validators")]
+
+
+def describe() -> dict[str, list[str]]:
+    """Plugin names per group, for ``xsigma-bind info``."""
+    return {
+        "backends": sorted(backends()),
+        "value_kinds": sorted(value_kinds()),
+        "type_mappers": [m.name for m in type_mappers()],
+        "validators": [getattr(v, "__name__", repr(v)) for v in validators()],
+    }

@@ -1,0 +1,126 @@
+"""Runs against the built xsb_demo package (PYTHONPATH=<build>/xsigma_bind/python).
+
+Covers plan section 8 items 3-5 for Python: value kinds, handles, enums, overloads,
+defaults, operators, callbacks, multiple inheritance, script subclasses used by C++,
+lifetime while only C++ holds the object, exceptions in both directions, C++ worker
+threads calling script overrides, and custom binding code.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import enum
+import gc
+import sys
+
+import xsb_demo as d
+
+
+class Square(d.Shape):
+    def __init__(self, side: float) -> None:
+        super().__init__(d.Color.GREEN)
+        self.side = side
+
+    def area(self) -> float:
+        return self.side * self.side
+
+    def name(self) -> str:
+        return "square"
+
+
+def check_values_and_enums() -> None:
+    assert isinstance(d.Color.BLUE, enum.Enum)
+    assert d.next_weekday(dt.date(2026, 11, 27)) == dt.date(2026, 11, 30)
+    assert d.next_weekday(dt.date(2026, 11, 27), lag=2) == dt.date(2026, 12, 2)
+    assert d.next_weekday(None) is None  # invalid() <-> None
+    assert d.double_tenor("3M") == "6M"
+    try:
+        d.double_tenor("3Q")
+    except ValueError as exc:  # std::invalid_argument
+        assert "bad tenor unit" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def check_handles() -> None:
+    c = d.Circle(2.0)
+    assert c.color is d.Color.BLUE and c.radius() == 2.0
+    assert abs(c.scaled_area() - 2 * c.area()) < 1e-12
+    assert d.Circle(1.0) == d.Circle(1.0) and not d.Circle(1.0) == d.Circle(2.0)
+    assert d.apply_twice(lambda x: x * 3, 1.0) == 9.0
+    p = d.Point(3, 4)
+    assert p.norm() == 5.0 and p.norm(1.0) == 7.0
+    assert (p + d.Point(1, 1)).x == 4.0 and (-p).y == -4.0
+    assert str(p).startswith("(3.0") and repr(p).startswith("<Point ")
+    p.x = 10
+    assert p.x == 10.0
+    v = d.VectorD(3, 2.5)
+    assert v.size() == 3 and v.sum() == 7.5 and d.VectorD(2).sum() == 0.0
+    try:
+        d.ShapeRegistry.from_string("missing")
+    except IndexError:  # std::out_of_range
+        pass
+    else:
+        raise AssertionError("expected IndexError")
+
+
+def check_inheritance() -> None:
+    cal = d.ExchangeCalendar()
+    assert isinstance(cal, d.HolidaySource) and isinstance(cal, d.WeekendRule)
+    assert cal.label() == "exchange"  # copied from the unexposed base
+    assert d.check_holiday(cal, dt.date(2026, 12, 25))
+
+    class FirstOfMonth(d.HolidaySource):
+        def is_holiday(self, x: dt.date) -> bool:
+            return x.day == 1
+
+    assert d.check_holiday(FirstOfMonth(), dt.date(2026, 1, 1))
+
+
+def check_script_subclass() -> None:
+    sq = Square(3.0)
+    assert sq.scaled_area(2.0) == 18.0  # C++ calls the Python override
+    d.ShapeRegistry.register_shape("SQ", Square(2.0))  # only C++ keeps it alive
+    gc.collect()
+    got = d.ShapeRegistry.from_string("SQ")
+    assert type(got) is Square and got.name() == "square"
+    assert d.ShapeRegistry.total_area() == 4.0
+    for i in range(16):
+        d.ShapeRegistry.register_shape(f"T{i}", Square(1.0))
+    assert d.ShapeRegistry.total_area_parallel(4) == 20.0  # worker threads -> Python
+    for i in range(16):
+        d.ShapeRegistry.unregister_shape(f"T{i}")
+
+    class Broken(d.Shape):
+        def area(self) -> float:
+            raise KeyError("from python")
+
+    try:
+        Broken().scaled_area()
+    except KeyError as exc:
+        assert "from python" in str(exc)
+    else:
+        raise AssertionError("expected KeyError")
+
+
+def check_extensions() -> None:
+    assert d.Point(1, 2).as_tuple() == (1.0, 2.0)  # bindings/extensions/python/point.py
+    assert d.Circle(1.5).diameter() == 3.0  # bindings/extensions/python/circle.cpp
+
+
+def main() -> int:
+    mode = sys.argv[1] if len(sys.argv) > 1 else "all"
+    if mode == "shutdown":
+        # Leave a script implementation registered; the generated atexit hook must
+        # unregister it before the interpreter goes away.
+        d.ShapeRegistry.register_shape("LEFT", Square(1.0))
+        return 0
+    for check in (check_values_and_enums, check_handles, check_inheritance,
+                  check_script_subclass, check_extensions):
+        check()
+        print(f"ok {check.__name__}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

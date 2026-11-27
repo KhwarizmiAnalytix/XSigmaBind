@@ -1,0 +1,62 @@
+"""Expected failures: each rule of plan sections 2.5, 4.1 and 4.2."""
+
+from __future__ import annotations
+
+from conftest import needs_libclang, parse_invalid
+
+from xsigma_bind.diagnostics import Diagnostic, Severity
+
+pytestmark = needs_libclang
+
+
+def _errors(diags: list[Diagnostic]) -> list[str]:
+    return [d.format() for d in diags if d.severity is Severity.ERROR]
+
+
+def test_missing_expose_names_the_fix() -> None:
+    errors = _errors(parse_invalid("missing_expose"))
+    assert len(errors) == 1
+    assert "inv::day_count_fraction::fraction uses day_count_context, which is not exposed" \
+        in errors[0]
+    assert "mark inv::day_count_context DEMO_EXPOSE or DEMO_HIDE the member" in errors[0]
+    assert "inv/api.h:" in errors[0]
+
+
+def test_auto_return() -> None:
+    errors = _errors(parse_invalid("auto_return"))
+    assert any("`auto` return type" in e for e in errors)
+
+
+def test_name_conflict_and_using_resolution() -> None:
+    errors = _errors(parse_invalid("name_conflict"))
+    assert len(errors) == 1
+    assert "inv::both inherits 'size' from both inv::left and inv::right" in errors[0]
+
+
+def test_non_virtual_diamond_only() -> None:
+    errors = _errors(parse_invalid("diamond"))
+    assert len(errors) == 1
+    assert "inv::bad_diamond contains 2 inv::root subobjects" in errors[0]
+
+
+def test_value_kind_requirements() -> None:
+    errors = _errors(parse_invalid("bad_value"))
+    assert any("partial_date is DEMO_VALUE(ymd) but lacks: int day() const" in e
+               for e in errors)
+    assert any("unknown value kind 'money'" in e for e in errors)
+
+
+def test_unknown_annotation() -> None:
+    errors = _errors(parse_invalid("unknown_tag"))
+    assert any("unknown annotation 'xsigma:exposee'" in e for e in errors)
+
+
+def test_extensible_needs_virtual_destructor() -> None:
+    errors = _errors(parse_invalid("extensible_no_vdtor"))
+    assert any("needs a virtual destructor" in e for e in errors)
+
+
+def test_excel_overloads_need_names() -> None:
+    assert not _errors(parse_invalid("excel_overload"))
+    errors = _errors(parse_invalid("excel_overload", ("python", "excel")))
+    assert len(errors) == 2 and all("Excel has no overloading" in e for e in errors)

@@ -1,0 +1,138 @@
+# XsigmaBind
+
+Python, C ABI, C#, Java and Excel bindings for the KhwarizmiAnalytix libraries, generated
+from annotations in the C++ headers. Nothing is written per class and no generated code
+is committed. The design is described in the KhwarizmiAnalytix bindings plan
+(`KX_BIND_PLAN.md`, kept outside this repository); this repository is the tool that plan
+calls `kx-bind`. Plan sections (§) and phases cited in the code and docs refer to it.
+
+```
+annotated headers ──libclang──► api.json ──backends──► pybind11 module   (implemented)
+  (DATETIME_EXPOSE, …)          (language-              C ABI shim        (phase 6)
+                                 independent             C# / Java / XLL   (phases 7–9)
+                                 API model)
+```
+
+## Status
+
+| Part | State |
+|---|---|
+| Annotation vocabulary (`xsigma:*`), front-end, `api.json` schema v1 | Done |
+| Validation: unbound types, `auto` returns, value-kind members, multiple-inheritance name conflicts, non-virtual diamonds, `EXTENSIBLE` rules, Excel overload names | Done |
+| Python backend (pybind11 3.x): value types, handles, enums, overloads, defaults, operators, properties, fields, callbacks, `std::optional`/`vector`/`map`, multiple inheritance, script subclasses (trampolines with `smart_holder`), registry clean-up at exit, `THREADSAFE` GIL release, template aliases, `bindings/extensions/python/` | Done |
+| CMake `xsigma_add_bindings()` | Done (Python) |
+| DateTime pilot annotations (plan phase 2) | Done in DateTime: macro block, pilot API annotated, `binding_annotations_check` in CMake and Bazel |
+| C ABI, C#, Java, Excel backends | Registered as plugins; fail with "not implemented yet (plan phase N)" |
+| Bazel rule, wheel packaging (scikit-build-core / cibuildwheel), `.pyi` stubs | Not started |
+
+## Install
+
+```bash
+python -m pip install -e ".[dev]"
+xsigma-bind info        # shows the libclang in use, the plugins and the CMake directory
+```
+
+**libclang.** A libclang older than the system C++ standard library cannot parse it
+(the pinned `libclang==18.1.1` wheel fails on current Xcode libc++). XsigmaBind
+therefore uses, in order: `--libclang` / `XSIGMA_BIND_LIBCLANG`, the newest system LLVM
+it finds (`llvm-config`, Homebrew, the Xcode toolchain, `/usr/lib/llvm-*`,
+`C:\Program Files\LLVM`), then the wheel. Override the Clang resource directory with
+`XSIGMA_BIND_RESOURCE_DIR` if needed. On macOS: `brew install llvm`.
+
+## Use from a library
+
+1. Add the macro block to the library's export header ([docs/annotations.md](docs/annotations.md)).
+2. Annotate the API:
+
+   ```cpp
+   class DATETIME_EXPOSE DATETIME_VALUE(ymd) date { ... };          // -> datetime.date
+   class DATETIME_EXPOSE DATETIME_EXTENSIBLE calendar { ... };       // subclassable from Python
+   class DATETIME_EXPOSE day_count_fraction final { ... };          // every public member bound
+   ```
+
+3. Add to `CMakeLists.txt`:
+
+   ```cmake
+   option(DATETIME_ENABLE_BINDINGS "Generate language bindings" OFF)
+   if(DATETIME_ENABLE_BINDINGS)
+     find_package(XsigmaBind 0.1 REQUIRED)  # -DXsigmaBind_DIR=$(xsigma-bind cmake-dir)
+     xsigma_add_bindings(DateTime
+       PREFIX    DATETIME
+       NAMESPACE datetime
+       PACKAGE   khwarizmi.datetime
+       LANGUAGES python)
+   endif()
+   message("  Bindings            : ${DATETIME_ENABLE_BINDINGS}")
+   ```
+
+   The build writes `api.json` and the generated sources to `<build>/xsigma_bind/` and
+   builds `<build>/xsigma_bind/python/khwarizmi/datetime/`. A header change regenerates
+   them, and a member that uses a type the bindings can't represent fails the build
+   with the annotation to add:
+
+   ```
+   day_count_fraction/day_count_fraction.h:45: error: datetime::day_count_fraction::fraction uses day_count_context, which is not exposed
+     fix: mark datetime::day_count_context DATETIME_EXPOSE or DATETIME_HIDE the member
+   ```
+
+## Command line
+
+```bash
+xsigma-bind parse    --module DateTime --prefix DATETIME --namespace datetime \
+                     --package khwarizmi.datetime --include-dir include --out api.json
+xsigma-bind parse    ... --out api.json --check   # CI: fail if the committed api.json is stale
+xsigma-bind check    --model api.json             # schema + binding rules
+xsigma-bind generate --model api.json --lang python --out build/bindings
+xsigma-bind outputs  --lang python --module DateTime --include-dir include
+```
+
+Flags for the parse come from `--flags-file` (what CMake writes from the target's include
+directories and definitions), `--compile-commands`, or `-I` / `-D`.
+
+## Extending
+
+| Extension | Where |
+|---|---|
+| Methods added to a generated Python class | `bindings/extensions/python/<class>.py` defining `extend(cls)` |
+| C++ code added to a generated Python class | `bindings/extensions/python/<class>.cpp` defining `void xsigma_extend_<class>(pybind11::module_&, pybind11::handle)` |
+| Template overrides (discouraged, warns) | `bindings/templates/python/<template>.j2` |
+| New backend, value kind, type mapper, validator | a pip package with an entry point in `xsigma_bind.backends`, `.value_kinds`, `.type_mappers` or `.validators` |
+
+The built-in backends and value kinds are registered through the same entry points.
+
+## Development
+
+```bash
+python -m pytest                          # unit, golden-file and end-to-end tests
+python -m mypy --config-file mypy-strict.ini
+ruff check src tests
+XSIGMA_BIND_UPDATE_GOLDEN=1 python -m pytest tests/test_frontend.py tests/test_python_backend.py
+```
+
+The end-to-end test (`tests/test_e2e.py`) builds `tests/fixtures/demo` with CMake and
+Ninja, then imports the generated module in a fresh interpreter. It checks value types,
+script subclasses used by C++ after the script drops its reference, C++ worker threads
+calling Python overrides, exceptions in both directions, and a clean shutdown while
+Python objects are still registered. It skips when CMake, Ninja or pybind11 are
+missing.
+
+## Layout
+
+```
+src/xsigma_bind/
+  cli.py                 xsigma-bind parse | generate | check | outputs | info | cmake-dir
+  annotations.py         the xsigma:* vocabulary
+  frontend/              libclang discovery, compile flags, AST walk, type mapping
+  model/                 api.json dataclasses + JSON Schema, naming, resolution, validation,
+                         value kinds, Doxygen parsing
+  backends/python/       pybind11 generator and Jinja2 templates
+  backends/planned.py    C ABI, C#, Java, Excel placeholders
+  cmake/                 XsigmaBindConfig.cmake, xsigma_add_bindings()
+tests/
+  fixtures/demo/         small library covering every feature (+ extensions)
+  fixtures/invalid/      one header per expected failure
+  golden/                expected api.json and generated Python sources
+  e2e/                   CMake project + checks run against the built module
+docs/annotations.md      reference for library authors
+docs/decisions/          status of the plan's open decisions
+```
