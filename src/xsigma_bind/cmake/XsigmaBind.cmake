@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 # xsigma_add_bindings(<target>
 #     PREFIX        <macro prefix>          # DATETIME (reads DATETIME_EXPOSE, ...)
 #     [NAMESPACE    <C++ namespace>]        # datetime

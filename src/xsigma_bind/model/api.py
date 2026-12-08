@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 """The language-independent API model written to ``api.json``.
 
 Every backend reads only this model, never the Clang AST, so adding a backend never

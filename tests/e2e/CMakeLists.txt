@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 # End-to-end check: build the demo fixture library and its generated Python module.
 #   cmake -S tests/e2e -B build-e2e -G Ninja -DXsigmaBind_DIR=$(xsigma-bind cmake-dir) \
 #         -DPython3_EXECUTABLE=$(which python)

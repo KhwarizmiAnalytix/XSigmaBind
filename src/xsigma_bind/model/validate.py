@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 """Build-time checks (plan sections 2.5, 4.1 and 4.2).
 
 These checks are what keep the bindings in sync with the C++ API: an exposed member

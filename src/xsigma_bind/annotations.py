@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 """The ``xsigma:`` annotation vocabulary.
 
 Each library defines its own macro family (``DATETIME_EXPOSE``, ``LINALG_EXPOSE``, ...)

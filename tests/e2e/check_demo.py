@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 """Runs against the built xsb_demo package (PYTHONPATH=<build>/xsigma_bind/python).
 
 Covers plan section 8 items 3-5 for Python: value kinds, handles, enums, overloads,

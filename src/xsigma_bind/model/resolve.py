@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 """Turn a freshly parsed module into a resolved one.
 
 * Enum names: ``X_enum`` -> ``X``, or ``X_type`` when that collides with a class.

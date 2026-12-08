@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 """``xsigma-bind`` command line.
 
     xsigma-bind parse    --module DateTime --prefix DATETIME --include-dir include --out api.json

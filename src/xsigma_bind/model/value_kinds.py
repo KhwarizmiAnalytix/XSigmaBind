@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 """``VALUE(kind)`` types: converted to a native type in every language (plan section 2.3).
 
 A kind relies only on members the C++ class already has, so no converter code is

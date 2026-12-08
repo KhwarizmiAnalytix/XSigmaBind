@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 """Backends that are planned but not implemented yet.
 
 They are registered so ``xsigma-bind info`` and the CMake function know the full set of

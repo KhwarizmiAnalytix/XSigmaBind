@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 """Naming rules (plan section 6).
 
 The model stores one language-neutral ``exposed_name`` per entity (the C++ name, or

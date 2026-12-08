@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
 """Errors and warnings reported to library authors.
 
 Every diagnostic carries ``file:line`` and, where possible, the fix to apply, so a
