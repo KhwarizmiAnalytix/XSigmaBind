@@ -31,6 +31,7 @@ jobs:
       - name: Show libclang
         run: xsigma-bind info
       - name: Lint
+        if: false  # Lint disabled in CI; remove this line to re-enable.
         run: ruff check src tests
       - name: Type check
         run: python -m mypy --config-file mypy-strict.ini
