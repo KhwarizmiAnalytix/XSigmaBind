@@ -11,9 +11,11 @@
 #include <cstring>
 #include <exception>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <optional>
 #include <stdexcept>
@@ -38,6 +40,8 @@ struct xsigma_object
     // Set when the object is implemented by a callback. Kept here, not found with a cast,
     // because another module may not recognise this module's generated classes.
     bool                                                is_script = false;
+    // C++ returned the object as const, so the caller may not change it.
+    bool                                                is_const = false;
     xsigma_callback                                     script{};
 };
 
@@ -61,15 +65,29 @@ inline std::string& last_error()
     return text;
 }
 
+inline const char*& last_error_type()
+{
+    thread_local const char* type = nullptr;
+    return type;
+}
+
+inline const char* no_error_type(const std::exception&)
+{
+    return nullptr;
+}
+
 inline std::atomic<bool>& shut_down()
 {
     static std::atomic<bool> value{false};
     return value;
 }
 
+// The statuses are those of `EXCEPTIONS` in model/lowering.py. `type` names the exceptions of
+// the library itself.
 template <typename F>
-int32_t guarded(F&& body) noexcept
+int32_t guarded(F&& body, const char* (*type)(const std::exception&) = &no_error_type) noexcept
 {
+    last_error_type() = nullptr;
     auto fail = [](int32_t status, const char* what)
     {
         try { last_error() = what; } catch (...) {}
@@ -77,12 +95,25 @@ int32_t guarded(F&& body) noexcept
     };
     try
     {
-        body();
+        try
+        {
+            body();
+        }
+        catch (const std::exception& e)
+        {
+            last_error_type() = type(e);
+            throw;
+        }
         return XSIGMA_OK;
     }
     catch (const callback_error& e) { return fail(XSIGMA_CALLBACK_FAILED, e.what()); }
     catch (const std::out_of_range& e) { return fail(XSIGMA_OUT_OF_RANGE, e.what()); }
-    catch (const std::logic_error& e) { return fail(XSIGMA_INVALID_ARGUMENT, e.what()); }
+    catch (const std::invalid_argument& e) { return fail(XSIGMA_INVALID_ARGUMENT, e.what()); }
+    catch (const std::domain_error& e) { return fail(XSIGMA_INVALID_ARGUMENT, e.what()); }
+    catch (const std::length_error& e) { return fail(XSIGMA_INVALID_ARGUMENT, e.what()); }
+    catch (const std::range_error& e) { return fail(XSIGMA_INVALID_ARGUMENT, e.what()); }
+    catch (const std::overflow_error& e) { return fail(XSIGMA_OVERFLOW, e.what()); }
+    catch (const std::bad_alloc& e) { return fail(XSIGMA_OUT_OF_MEMORY, e.what()); }
     catch (const std::exception& e) { return fail(XSIGMA_ERROR, e.what()); }
     catch (...) { return fail(XSIGMA_ERROR, "unknown C++ exception"); }
 }
@@ -198,6 +229,11 @@ std::shared_ptr<T> peek(const xsigma_object* object)
     {
         if (std::strcmp(name, traits::name) == 0)
         {
+            if (!std::is_const_v<T> && object->is_const)
+            {
+                throw std::invalid_argument(std::string("this ") + object->type +
+                                            " is read-only: C++ returned it as const");
+            }
             return {object->owner, static_cast<T*>(address)};
         }
     }
@@ -220,6 +256,59 @@ std::shared_ptr<T> share(const xsigma_object* object)
     auto p = peek<T>(object);
     if (p == nullptr || !object->is_script) { return p; }
     return {std::make_shared<keeper>(object->owner, object->script), p.get()};
+}
+
+template <typename T>
+std::shared_ptr<T> given(std::shared_ptr<T> object)
+{
+    require(object != nullptr, "object argument is NULL");
+    return object;
+}
+
+// What C++ refers to from an object, without owning it (the KEPT annotation). Entries of
+// objects that no longer exist are dropped whenever one is added or a handle is released.
+struct kept_arguments
+{
+    std::mutex                                                              mutex;
+    std::vector<std::pair<std::weak_ptr<void>, std::shared_ptr<const void>>> items;
+
+    static kept_arguments& instance()
+    {
+        static auto* all = new kept_arguments;  // never destroyed: handles may outlive it
+        return *all;
+    }
+    void purge()
+    {
+        std::vector<std::shared_ptr<const void>> dropped;  // destroyed after the lock
+        const std::lock_guard<std::mutex>        lock(mutex);
+        for (std::size_t i = items.size(); i-- > 0;)
+        {
+            if (items[i].first.expired())
+            {
+                dropped.push_back(std::move(items[i].second));
+                items.erase(items.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
+    }
+};
+
+inline void keep(const std::shared_ptr<void>& owner, std::shared_ptr<const void> argument)
+{
+    if (owner == nullptr || argument == nullptr) { return; }
+    auto& kept = kept_arguments::instance();
+    kept.purge();
+    const std::lock_guard<std::mutex> lock(kept.mutex);
+    kept.items.emplace_back(owner, std::move(argument));
+}
+inline void keep(const xsigma_object* owner, std::shared_ptr<const void> argument)
+{
+    if (owner != nullptr) { keep(owner->owner, std::move(argument)); }
+}
+
+inline void release(xsigma_object* object)
+{
+    delete object;
+    kept_arguments::instance().purge();
 }
 
 // The object as a D when that is its most derived class. Compares names: every module has its
@@ -262,8 +351,10 @@ template <typename T>
 xsigma_object* wrap(const std::shared_ptr<T>& value)
 {
     using U = std::remove_const_t<T>;
-    return value == nullptr ? nullptr
-                            : object_traits<U>::wrap(std::const_pointer_cast<U>(value));
+    if (value == nullptr) { return nullptr; }
+    auto* object     = object_traits<U>::wrap(std::const_pointer_cast<U>(value));
+    object->is_const = std::is_const_v<T>;
+    return object;
 }
 
 // A result that refers into `owner` (an object whose method returned a reference).
@@ -271,6 +362,16 @@ template <typename T>
 xsigma_object* wrap_inner(const xsigma_object* owner, T* value)
 {
     return value == nullptr ? nullptr : wrap(std::shared_ptr<T>(owner->owner, value));
+}
+
+// A data member of `owner`, as changeable as the owner is. `T` is const because it was reached
+// through a const reference.
+template <typename T>
+xsigma_object* wrap_part(const xsigma_object* owner, const T* value)
+{
+    auto* object     = wrap_inner(owner, const_cast<T*>(value));
+    object->is_const = owner->is_const;
+    return object;
 }
 
 // A result or callback argument owned by C++ elsewhere.
@@ -372,6 +473,10 @@ private:
     std::vector<std::unique_ptr<xsigma_object>> objects_;
 };
 
+// Reads an element of a container, where null does not stand for anything.
+template <typename T>
+T read_element(reader& r);
+
 // VALUE types and (through object_traits) exposed classes are added by the generated source.
 template <typename T, typename = void>
 struct codec;
@@ -422,7 +527,7 @@ struct codec<std::optional<T>>
     static std::optional<T> read(reader& r)
     {
         if (r.raw<uint8_t>() == 0) { return std::nullopt; }
-        return codec<T>::read(r);
+        return read_element<T>(r);
     }
 };
 template <typename T>
@@ -439,7 +544,7 @@ struct codec<std::vector<T>>
         const auto     n = r.count();
         std::vector<T> v;
         v.reserve(static_cast<std::size_t>(n));
-        for (int64_t i = 0; i < n; ++i) { v.push_back(codec<T>::read(r)); }
+        for (int64_t i = 0; i < n; ++i) { v.push_back(read_element<T>(r)); }
         return v;
     }
 };
@@ -461,7 +566,7 @@ struct map_codec
         for (auto n = r.count(); n > 0; --n)
         {
             auto key = codec<typename M::key_type>::read(r);
-            v.insert_or_assign(std::move(key), codec<typename M::mapped_type>::read(r));
+            v.insert_or_assign(std::move(key), read_element<typename M::mapped_type>(r));
         }
         return v;
     }
@@ -481,7 +586,10 @@ struct codec<std::tuple<Ts...>>
     {
         std::apply([&w](const Ts&... x) { (codec<Ts>::write(w, x), ...); }, v);
     }
-    static std::tuple<Ts...> read(reader& r) { return std::tuple<Ts...>{codec<Ts>::read(r)...}; }
+    static std::tuple<Ts...> read(reader& r)
+    {
+        return std::tuple<Ts...>{read_element<Ts>(r)...};
+    }
 };
 template <typename A, typename B>
 struct codec<std::pair<A, B>>
@@ -493,8 +601,8 @@ struct codec<std::pair<A, B>>
     }
     static std::pair<A, B> read(reader& r)
     {
-        A first = codec<A>::read(r);
-        return {std::move(first), codec<B>::read(r)};
+        A first = read_element<A>(r);
+        return {std::move(first), read_element<B>(r)};
     }
 };
 template <typename T>
@@ -503,6 +611,24 @@ struct codec<std::shared_ptr<T>>
     static void write(writer& w, const std::shared_ptr<T>& v) { w.object(wrap(v)); }
     static std::shared_ptr<T> read(reader& r) { return share<T>(r.object()); }
 };
+template <typename T>
+struct is_shared : std::false_type
+{
+};
+template <typename T>
+struct is_shared<std::shared_ptr<T>> : std::true_type
+{
+};
+template <typename T>
+T read_element(reader& r)
+{
+    T value = codec<T>::read(r);
+    if constexpr (is_shared<T>::value)
+    {
+        require(value != nullptr, "an object in a container argument is NULL");
+    }
+    return value;
+}
 template <typename T, typename = void>
 struct is_exposed : std::false_type
 {
@@ -516,7 +642,7 @@ template <typename T>
 struct codec<T, std::enable_if_t<is_exposed<T>::value>>
 {
     static void write(writer& w, const T& v) { w.object(wrap(std::make_shared<T>(v))); }
-    static T    read(reader& r) { return get<T>(r.object()); }
+    static T    read(reader& r) { return get<const T>(r.object()); }
 };
 
 // Packs an argument of a callback. A reference to a polymorphic or non-copyable object is
@@ -558,6 +684,40 @@ void pack(const V& value, uint8_t** data, int64_t* size)
     writer w;
     codec<T>::write(w, value);
     w.take(data, size);
+}
+
+//---------------------------------------------------------------------- how it was built
+// Differs between two libraries whose classes do not have the same layout: built from other
+// headers, by another compiler or standard library, or with other definitions.
+inline std::string build_id(const char* headers,
+    std::initializer_list<std::pair<std::size_t, std::size_t>> sizes)
+{
+    std::string out = headers;
+#if defined(_MSC_VER)
+    out += ":msvc" + std::to_string(_MSC_VER / 100);
+#else
+    out += ":itanium" + std::to_string(__GXX_ABI_VERSION / 1000);
+#endif
+#if defined(_LIBCPP_VERSION)
+    out += "-libc++" + std::to_string(_LIBCPP_ABI_VERSION);
+#elif defined(_GLIBCXX_USE_CXX11_ABI)
+    out += "-libstdc++" + std::to_string(_GLIBCXX_USE_CXX11_ABI);
+#endif
+#if defined(_GLIBCXX_DEBUG)
+    out += "-debug";
+#endif
+#if defined(_ITERATOR_DEBUG_LEVEL)
+    out += "-iterator" + std::to_string(_ITERATOR_DEBUG_LEVEL);
+#endif
+    uint64_t hash = 14695981039346656037ULL;  // FNV-1a
+    for (const auto& [size, alignment] : sizes)
+    {
+        for (const std::size_t x : {size, alignment})
+        {
+            hash = (hash ^ x) * 1099511628211ULL;
+        }
+    }
+    return out + ":" + std::to_string(hash);
 }
 
 //---------------------------------------------------------------------- callbacks

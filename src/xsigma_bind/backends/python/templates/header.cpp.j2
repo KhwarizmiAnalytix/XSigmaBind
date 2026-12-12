@@ -13,7 +13,21 @@
 #include "{{ inc }}"
 {% endfor %}
 
-namespace py = pybind11;
+namespace pybind11
+{
+namespace detail
+{
+{% for type, caster in h.converters %}
+template <>
+struct type_caster<{{ type }}> : {{ caster }}
+{
+};
+{% endfor %}
+}  // namespace detail
+}  // namespace pybind11
+
+namespace py  = pybind11;
+namespace xsb = xsigma_bind;
 
 {% for v in h.classes if v.trampoline %}
 namespace

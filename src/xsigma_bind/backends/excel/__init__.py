@@ -17,6 +17,7 @@ Output layout (relative to the output directory)::
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
 
@@ -28,6 +29,7 @@ from xsigma_bind.diagnostics import BindError, DiagnosticSink
 from xsigma_bind.model import naming
 from xsigma_bind.model.api import Class, Module, Param, TypeIndex, TypeRef
 from xsigma_bind.model.excel import ExcelFunction, plan_excel
+from xsigma_bind.model.lowering import assigned_type
 from xsigma_bind.model.value_kinds import has_invalid
 from xsigma_bind.plugins import value_kinds
 
@@ -76,12 +78,17 @@ class _Writer:
             if t.ref == "pointer":
                 return f"{_XL}::pointer<{const}{t.name}>({cell}, {name}).get()"
             return f"*{_XL}::argument<std::shared_ptr<{const}{t.name}>>({cell}, {name})"
+        if p.nullable and t.category == "shared_ptr":
+            return f"{_XL}::pointer<{t.args[0].cpp}>({cell}, {name})"
         value = f"{_XL}::argument<{storage(t)}>({cell}, {name})"
         return f"{value}.c_str()" if t.cpp == "const char*" else value
 
-    def result(self, t: TypeRef, call: str, owner: str) -> list[str]:
+    def result(self, t: TypeRef, call: str, owner: str, part: bool = False) -> list[str]:
         if t.category == "void":
             return [f"{call};", f"return {_XL}::put(true);"]
+        if self.is_object(t) and part:
+            return [(f"return {_XL}::put({_XL}::keep({_RT}::wrap_part({owner}.get(), "
+                     f"std::addressof({call}))));")]
         if self.is_object(t):
             const = "const " if t.const else ""
             if t.ref in ("lvalue", "pointer"):
@@ -104,11 +111,17 @@ class _Writer:
         src = fn.overloads[n]
         args = ", ".join(self.argument(p, c) for p, c in zip(src.params[:n], cells, strict=False))
         q = fn.cls.qualname if fn.cls else ""
+        owner = "made" if fn.kind == "new" else "self->owner"
+        kept = [(f"{_RT}::keep({owner}, {_XL}::pointer<const {p.type.name}>"
+                 f"({c}, {_quote(p.name or c)}));")
+                for p, c in zip(src.params[:n], cells, strict=False)
+                if p.kept and p.type.category == "record"]
         if fn.kind == "new":
-            return [f"return {_XL}::result(std::make_shared<{q}>({args}));"]
+            return [f"auto made = std::make_shared<{q}>({args});", *kept,
+                    f"return {_XL}::result(made);"]
         if fn.kind == "method":
             const = "const " if src.const else ""
-            return self.result(src.returns,
+            return kept + self.result(src.returns,
                                f"{_RT}::get<{const}{q}>(self.get()).{src.name}({args})", "self")
         target = src.qualname if fn.kind == "function" else f"{q}::{src.name}"
         return self.result(src.returns, f"{target}({args})", "")
@@ -124,18 +137,23 @@ class _Writer:
         body = [f"const auto self = {_XL}::self(object);"] if has_self else []
         if fn.kind == "get":
             assert fn.member is not None and fn.cls is not None
-            place = f"{_RT}::get<{fn.cls.qualname}>(self.get()).{fn.member.name}" if has_self \
-                else f"{fn.cls.qualname}::{fn.member.name}"
+            place = f"{_RT}::get<const {fn.cls.qualname}>(self.get()).{fn.member.name}" \
+                if has_self else f"{fn.cls.qualname}::{fn.member.name}"
             t = fn.member.type
-            if self.is_object(t) and not t.ref:  # a member held by value: refer to it
-                t = TypeRef(**{**t.__dict__, "ref": "lvalue"})
-            body += self.result(t, place, "self" if has_self else "")
+            part = has_self and t.ref != "pointer"  # held by value: refer to it
+            if self.is_object(t) and not t.ref:
+                t = replace(t, ref="lvalue")
+            body += self.result(t, place, "self" if has_self else "", part)
         elif fn.kind == "make":
             assert fn.cls is not None
-            body.append(f"auto made = std::make_shared<{fn.cls.qualname}>();")
-            for f, p, c in zip(fn.fields, fn.params, cells, strict=True):
-                body.append(f"if (!{_XL}::unset(a{cells.index(c)})) "
-                            f"{{ made->{f.name} = {self.argument(p, c)}; }}")
+            names = [naming.strip_member_suffix(f.exposed_name) for f in fn.fields]
+            body += [(f"const {_XL}::fields given({{{', '.join(cells)}}}, "
+                      f"{{{', '.join(map(_quote, names))}}});"),
+                     f"auto made = std::make_shared<{fn.cls.qualname}>();"]
+            for f, name in zip(fn.fields, names, strict=True):
+                p = Param(name, assigned_type(f), nullable=True)
+                body.append(f"if (const auto* v = given.value({_quote(name)})) "
+                            f"{{ made->{f.name} = {self.argument(p, 'v')}; }}")
             body.append(f"return {_XL}::result(made);")
         elif len(fn.overloads) == 1:
             body += self.call(fn, next(iter(fn.overloads)), cells)

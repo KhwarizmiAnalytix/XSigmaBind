@@ -142,14 +142,19 @@ Where to fix them:
 ## 8. Recommended order
 
 1. [ ] Get Windows CI green and turn `ruff` back on (C1 to C4).
-2. [ ] Make Python reject what it cannot bind (D3, M1, W4, W5, B3, B4).
-3. [ ] Fix `using`, defaults, GIL release and sliced arguments (W1 to W3, W6, M2, M3).
-4. [ ] Add the import-time ABI check and the Excel session token (D2, W8).
-5. [ ] Decide on shared-library packaging before binding a third library (D1).
-6. [ ] Fix template aliases before starting on matrix libraries (B2, W9).
-7. [ ] Fix or diagnose the rest (M4, W7, B1, B5, B6, then section 6).
+2. [x] Make Python reject what it cannot bind (D3, M1, W4, W5, B3, B4).
+3. [x] Fix `using`, defaults, GIL release and sliced arguments (W1 to W3, W6, M2, M3).
+4. [x] Add the import-time ABI check and the Excel session token (D2, W8).
+5. [x] Decide on shared-library packaging before binding a third library (D1).
+6. [x] Fix template aliases before starting on matrix libraries (B2, W9).
+7. [x] Fix or diagnose the rest (M4, W7, B1, B5, B6, then section 6).
 
 Each case should become a fixture: either it binds correctly, or it fails with a clear message.
+
+**Status.** Steps 2 to 7 are done. The code for step 1 is done too, but it stays open until the
+Windows job has passed. The cases that must bind are in `tests/fixtures/cases/`, called from
+every language by `tests/e2e/check_cases*.py` and `CheckCases.java`; the ones that must fail are in
+`tests/fixtures/invalid/`. For S7, the missing parts are now listed in the README, not built.
 
 ## 9. What was checked
 

@@ -9,7 +9,11 @@ calls the registered functions with real XLOPER12 values.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes as ct
+import shutil
+import tempfile
+from collections.abc import Iterator
 from typing import Any
 
 NUMBER, TEXT, BOOLEAN, ERROR, ARRAY = 0x1, 0x2, 0x4, 0x10, 0x40
@@ -52,6 +56,13 @@ XlOper._fields_ = [("value", _Value), ("type", ct.c_uint32)]
 assert ct.sizeof(XlOper) == 32
 CALLBACK = ct.CFUNCTYPE(ct.c_int, ct.c_int, ct.c_int, ct.POINTER(ct.POINTER(XlOper)),
                         ct.POINTER(XlOper))
+
+
+@contextlib.contextmanager
+def new_session(path: str) -> Iterator[Excel]:
+    """The add-in loaded afresh, as when Excel is started again."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:  # in use on Windows
+        yield Excel(shutil.copy(path, folder))
 
 
 class Excel:

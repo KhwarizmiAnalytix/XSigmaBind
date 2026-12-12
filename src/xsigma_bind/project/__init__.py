@@ -54,6 +54,8 @@ class Config:
     #: Prefix of Excel function names; empty means the macro prefix.
     excel_prefix: str = ""
     include: list[str] = field(default_factory=lambda: ["include"])
+    #: Ship the library as a shared one, which the packages that use its types load too.
+    shared: bool = False
     languages: list[str] = field(default_factory=lambda: ["python"])
     #: CMake cache defaults for the library's own build, e.g. switching off a component.
     cmake: dict[str, str | bool | int] = field(default_factory=dict)
@@ -142,7 +144,7 @@ def _toml(value: Any) -> str:
 
 
 def dumps(config: Config) -> str:
-    lib = ("target", "prefix", "namespace", "version", "license", "include")
+    lib = ("target", "prefix", "namespace", "version", "license", "include", "shared")
     out = ["# How XsigmaBind packages this library. Edit it, then run `xsigma-bind init`",
            "# again to regenerate the build files next to it.", "",
            f"languages = {_toml(config.languages)}", "", "[library]"]
@@ -165,7 +167,7 @@ def load(path: Path) -> Config:
         raise _fail(f"not valid TOML: {exc}", file=str(path)) from exc
     library, python, excel = (data.get(k, {}) for k in ("library", "python", "excel"))
     known = {"languages", "library", "python", "excel", "cmake", "dependencies"}
-    library_keys = {"target", "prefix", "namespace", "version", "license", "include"}
+    library_keys = {"target", "prefix", "namespace", "version", "license", "include", "shared"}
     unknown = sorted({*(data.keys() - known),
                       *(f"library.{k}" for k in library.keys() - library_keys),
                       *(f"python.{k}" for k in python.keys() - {"package"}),
@@ -179,13 +181,16 @@ def load(path: Path) -> Config:
         target=library["target"], prefix=library["prefix"], namespace=library["namespace"],
         version=library["version"], license=library.get("license", ""),
         excel_prefix=excel.get("prefix", ""),
-        include=library.get("include", ["include"]), package=python["package"],
+        include=library.get("include", ["include"]), shared=library.get("shared", False), package=python["package"],
         languages=data.get("languages", ["python"]), cmake=data.get("cmake", {}),
         dependencies=data.get("dependencies", {}))
     bad = [x for x in config.languages if x not in LANGUAGES]
     if bad or not config.languages:
         raise _fail(f"cannot package language(s): {', '.join(bad) or '(none)'}",
                     f"use a subset of: {', '.join(LANGUAGES)}", str(path))
+    if config.shared and "excel" in config.languages:
+        raise _fail("an Excel add-in is a single file, so it cannot use a shared library",
+                    "remove excel from languages, or set shared = false", str(path))
     return config
 
 
@@ -236,7 +241,8 @@ _MACROS = (("EXPOSE", "", '"xsigma:expose"'), ("HIDE", "", '"xsigma:hide"'),
            ("NAME", "(n)", '"xsigma:name=" n'), ("EXCEL", "(n)", '"xsigma:excel=" n'),
            ("ONLY", "(langs)", '"xsigma:only=" langs'), ("PROPERTY", "", '"xsigma:property"'),
            ("THREADSAFE", "", '"xsigma:threadsafe"'), ("VALUE", "(kind)", '"xsigma:value=" #kind'),
-           ("EXTENSIBLE", "", '"xsigma:extensible"'))
+           ("EXTENSIBLE", "", '"xsigma:extensible"'), ("NULLABLE", "", '"xsigma:nullable"'),
+           ("KEPT", "", '"xsigma:kept"'))
 
 
 def macro_block(prefix: str) -> str:

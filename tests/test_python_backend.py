@@ -26,7 +26,7 @@ def test_generated_files_match_golden(demo) -> None:  # type: ignore[no-untyped-
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f.content, encoding="utf-8")
         assert path.read_text(encoding="utf-8") == f.content, f"{f.path} differs from golden"
-    written = {str(p.relative_to(golden)) for p in golden.rglob("*") if p.is_file()}
+    written = {p.relative_to(golden).as_posix() for p in golden.rglob("*") if p.is_file()}
     assert written == {f.path for f in files}
 
 

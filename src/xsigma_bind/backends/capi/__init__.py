@@ -18,10 +18,17 @@ from typing import ClassVar
 
 from xsigma_bind import __version__, plugins
 from xsigma_bind.backends import GeneratedFile, GenerateOptions, OutputSpec
-from xsigma_bind.backends.capi.plan import DIRECT, CFunction, CParam, Plan, make_plan
+from xsigma_bind.backends.capi.plan import (
+    DIRECT,
+    LANGUAGES,
+    CFunction,
+    CParam,
+    Plan,
+    make_plan,
+)
 from xsigma_bind.model import naming
 from xsigma_bind.model.api import Class, Module, TypeIndex, TypeRef
-from xsigma_bind.model.lowering import arities
+from xsigma_bind.model.lowering import arities, implementation_scope, selected
 from xsigma_bind.model.value_kinds import WIRES, has_invalid
 
 RUNTIME = Path(__file__).parent / "runtime"
@@ -108,16 +115,18 @@ class _Writer:
 
     def header(self) -> str:
         p, up = self.p, self.p.upper()
-        digest = ("/* Fingerprint of the C++ headers of `module` (this one, or one whose types it "
-                  "uses)\n * that this library was built with; NULL if unknown. Two libraries may "
-                  "exchange\n * objects only when they report the same one. */")
+        build = ("/* How this library sees the classes of `module` (its own, or of a module it uses): "
+                 "the\n * headers, the compiler and the sizes; NULL if unknown. Two libraries may "
+                 "exchange\n * objects only when they report the same text. */")
         out = [f"/* {self.banner} */", f"#ifndef {up}_CAPI_H", f"#define {up}_CAPI_H", "",
                '#include "xsigma_capi.h"', "", "#ifdef __cplusplus", 'extern "C" {', "#endif", "",
                "/* XSIGMA_CAPI_VERSION this library was built with. */",
-               f"XSIGMA_CAPI_EXPORT int32_t {p}_capi_version(void);", digest,
-               f"XSIGMA_CAPI_EXPORT const char* {p}_headers_digest(const char* module);",
+               f"XSIGMA_CAPI_EXPORT int32_t {p}_capi_version(void);", build,
+               f"XSIGMA_CAPI_EXPORT const char* {p}_build_id(const char* module);",
                "/* Message of the last failed call on this thread. */",
                f"XSIGMA_CAPI_EXPORT const char* {p}_last_error(void);",
+               "/* C++ class of that error when it is one of the library's own, else NULL. */",
+               f"XSIGMA_CAPI_EXPORT const char* {p}_last_error_type(void);",
                "/* Memory for callback results; frees strings and packed results. */",
                f"XSIGMA_CAPI_EXPORT void* {p}_alloc(int64_t size);",
                f"XSIGMA_CAPI_EXPORT void {p}_free(void* memory);",
@@ -164,8 +173,9 @@ class _Writer:
         a, t, v = self.arg(p, i), p.type, f"v{i}"
         if p.form == "object":
             if t.category == "shared_ptr":
-                return "", f"{_RT}::share<{t.args[0].cpp}>({a})"
-            const = "const " if t.const else ""
+                held = f"{_RT}::share<{t.args[0].cpp}>({a})"
+                return "", held if p.nullable else f"{_RT}::given({held})"
+            const = "const " if t.const or not t.ref else ""
             if t.ref == "pointer":
                 return "", f"{_RT}::peek<{const}{t.name}>({a}).get()"
             return "", f"{_RT}::get<{const}{t.name}>({a})"
@@ -217,6 +227,8 @@ class _Writer:
             name = ("const " if t.const else "") + t.name
             if t.ref == "pointer" or t.ref == "lvalue" or fn.kind == "get":
                 ptr = call if t.ref == "pointer" else f"std::addressof({call})"
+                if fn.kind == "get" and owner:
+                    return [f"{target}{_RT}::wrap_part({owner}, {ptr});"]
                 return [f"{name}* r = {ptr};",
                         f"{target}{_RT}::wrap_inner({owner}, r);" if owner else
                         f"{target}{_RT}::wrap({_RT}::borrow(r));"]
@@ -234,6 +246,9 @@ class _Writer:
             return [f"const {cls.qualname}& r = {call};", f"{target}{packed};"]
         if form == "string":
             return [f"{target}{_RT}::text_out(std::string({call}));"]
+        src = fn.source
+        if form == "int" and src is not None and src.name == "hash" and not src.params:
+            return [f"{target}static_cast<int64_t>({call});"]  # any 64 bits will do
         if form == "int":
             return [f"{target}{_RT}::widen({call});"]
         return [f"{target}static_cast<{DIRECT[form][1]}>({call});"]
@@ -248,32 +263,39 @@ class _Writer:
             args.append(expr)
         joined = ", ".join(args)
         cls, src = fn.cls, fn.source
+        owner = "self" if fn.kind in ("method", "base", "operator") else "*result"
+        kept = [f"{_RT}::keep({owner}, {_RT}::share<const {p.type.name}>({self.arg(p, i)}));"
+                for i, p in enumerate(fn.params) if p.kept and p.form == "object"
+                and p.type.category == "record"]
         q = cls.qualname if cls else ""
         if fn.kind == "constructor":
-            return [*decls, f"*{_RT}::out(result) = {_RT}::wrap(std::make_shared<{q}>({joined}));"]
+            return [*decls, f"*{_RT}::out(result) = {_RT}::wrap(std::make_shared<{q}>({joined}));",
+                    *kept]
         if fn.kind == "script":
             script = f"script_{naming.identifier(q)}"
             extra = f", {joined}" if joined else ""
             return [*decls, f"auto made = std::make_shared<{script}>(callback, overridden{extra});",
-                    f"*{_RT}::out(result) = {_RT}::object_traits<{q}>::exact(std::move(made));"]
+                    f"*{_RT}::out(result) = {_RT}::object_traits<{q}>::exact(std::move(made));",
+                    *kept]
         if fn.member is not None:
             m = fn.member
             if m.static:
                 place = f"{q}::{m.name}"
             else:
-                place = f"{_RT}::get<{q}>(self).{m.name}"
+                place = f"{_RT}::get<{'' if fn.kind == 'set' else 'const '}{q}>(self).{m.name}"
             if fn.kind == "set":
                 return [*decls, f"{place} = {joined};"]
             return self.result(fn, place)
         assert src is not None
         if fn.kind == "function":
-            return [*decls, *self.result(fn, f"{src.qualname}({joined})")]
+            return [*decls, *self.result(fn, f"{src.qualname}({joined})"), *kept]
         if fn.kind == "static":
-            return [*decls, *self.result(fn, f"{q}::{src.name}({joined})")]
+            return [*decls, *self.result(fn, f"{q}::{src.name}({joined})"), *kept]
         const = "const " if src.const else ""
         decls.insert(0, f"{const}{q}& object = {_RT}::get<{const}{q}>(self);")
-        scope = f"{src.inherited_from or q}::" if fn.kind == "base" else ""
-        return [*decls, *self.result(fn, f"object.{scope}{src.name}({joined})")]
+        implementation = q if src.introduced else src.inherited_from or q
+        scope = f"{implementation}::" if fn.kind == "base" else ""
+        return [*decls, *self.result(fn, f"object.{scope}{src.name}({joined})"), *kept]
 
     def value_codec(self, cls: Class) -> list[str]:
         kind = plugins.value_kinds()[cls.value_kind or ""]
@@ -305,7 +327,11 @@ class _Writer:
             decl = ", ".join(f"{p.type.cpp} a{j}" for j, p in enumerate(m.params))
             args = "".join(f", a{j}" for j in range(len(m.params)))
             plain = ", ".join(f"a{j}" for j in range(len(m.params)))
-            quals = (" const" if m.const else "") + (" noexcept" if m.noexcept else "")
+            quals = (" const" if m.const else "") + (f" {m.ref_qualifier}" if m.ref_qualifier
+                                                      else "") + (" noexcept" if m.noexcept else "")
+            base = implementation_scope(cls, m, owner)
+            if base == cls.qualname:
+                base = "base"
             out += [f"    {m.returns.cpp} {m.name}({decl}){quals} override", "    {"]
             call = (f"return {_RT}::call{'_noexcept' if m.noexcept else ''}<{m.returns.cpp}>"
                     f"(callback, {i}{args});")
@@ -314,9 +340,20 @@ class _Writer:
                         f'"{owner}::{m.name} is not implemented"); }}'), f"        {call}"]
             else:
                 out += [f"        if (overrides({i})) {{ {call} }}",
-                        f"        return base::{m.name}({plain});"]
+                        f"        return {base}::{m.name}({plain});"]
             out.append("    }")
         return [*out, "};"]
+
+    def error_types(self) -> list[str]:
+        """A function that names the library's own exceptions, derived classes first."""
+        found = [c for m in [*self.index.imported, self.plan.module] for c in m.classes
+                 if c.kind == "exception" and selected(c.only, *LANGUAGES)]
+        if not found:
+            return []
+        found.sort(key=lambda c: (-len(c.ancestors), c.qualname))
+        return ["const char* error_type(const std::exception& e)", "{",
+                *(f"    if (dynamic_cast<const {c.qualname}*>(&e) != nullptr) "
+                  f'{{ return "{c.qualname}"; }}' for c in found), "    return nullptr;", "}"]
 
     def source(self) -> str:
         p = self.p
@@ -328,23 +365,31 @@ class _Writer:
             for c in m.classes:
                 if c.kind == "value" and (c.value_kind or "") in plugins.value_kinds():
                     out += self.value_codec(c)
-        known = [f'    if (std::strcmp(module, "{m.name}") == 0) {{ return "{m.headers_digest}"; }}'
-                 for m in mods if m.headers_digest]
+        known: list[str] = []
+        for m in mods:
+            sizes = [f"            {{sizeof({c}), alignof({c})}}," for c in sorted(
+                c.qualname for c in m.classes if c.kind != "exception")]
+            known += [f'    if (std::strcmp(module, "{m.name}") == 0)', "    {",
+                      f"        static const std::string id = {_RT}::build_id(",
+                      f'            "{m.headers_digest}", {{', *sizes, "        });",
+                      "        return id.c_str();", "    }"]
         out += [f"}}  // namespace {_RT}", "", "namespace", "{"]
         for c in self.plan.classes:
             if c.extensible:
                 out += self.script_class(c)
-        out += ["}  // namespace", "", 'extern "C" {',
+        types = self.error_types()
+        out += [*types, "}  // namespace", "", 'extern "C" {',
                 f"int32_t {p}_capi_version(void) {{ return XSIGMA_CAPI_VERSION; }}",
-                f"const char* {p}_headers_digest(const char* module)", "{",
+                f"const char* {p}_build_id(const char* module)", "{",
                 "    if (module == nullptr) { return nullptr; }",
                 *known,
                 "    return nullptr;", "}",
                 f"const char* {p}_last_error(void) {{ return {_RT}::last_error().c_str(); }}",
+                f"const char* {p}_last_error_type(void) {{ return {_RT}::last_error_type(); }}",
                 f"void* {p}_alloc(int64_t size)",
                 "{ return size < 0 ? nullptr : std::malloc(static_cast<std::size_t>(size) + 1); }",
                 f"void {p}_free(void* memory) {{ std::free(memory); }}",
-                f"void {p}_release(xsigma_object* object) {{ delete object; }}",
+                f"void {p}_release(xsigma_object* object) {{ {_RT}::release(object); }}",
                 f"int32_t {p}_clone(const xsigma_object* object, xsigma_object** result)", "{",
                 f"    return {_RT}::guarded([&] {{",
                 f"        {_RT}::require(object != nullptr, \"object argument is NULL\");",
@@ -356,7 +401,8 @@ class _Writer:
                 f"void {p}_shutdown(void) {{ {_RT}::shut_down() = true; }}"]
         for fn in self.plan.functions:
             out += ["", self.signature(fn), "{", f"    return {_RT}::guarded([&] {{",
-                    *(f"        {line}" for line in self.body(fn)), "    });", "}"]
+                    *(f"        {line}" for line in self.body(fn)),
+                    "    }, error_type);" if types else "    });", "}"]
         return "\n".join([*out, '}  // extern "C"']) + "\n"
 
 

@@ -10,7 +10,7 @@ What an annotated C++ API looks like to the people who use it. How to annotate i
 | enum | `enum.Enum` | `enum` | name of the value, in any case |
 | `VALUE(ymd)` | `datetime.date`; also takes an Excel date number | `LocalDate` | date (a number; format the cell) |
 | `VALUE(string)`, `VALUE(real)` | `str`, `float` | `String`, `double` | text, number |
-| other exposed class | class | class | text such as `circle:7` |
+| other exposed class | class | class | text such as `circle:k3x9q0-7` |
 | `std::optional<T>`, or a `VALUE` with `invalid()` | `None` when empty | `null` when empty | empty cell in, `#N/A` out |
 | `std::vector<T>` | `list` | `double[]`, `int[]`, `long[]`, else `List<T>` | row or column in, column out |
 | vector of tuples or vectors | `list` | `List<…>` | table |
@@ -18,8 +18,11 @@ What an annotated C++ API looks like to the people who use it. How to annotate i
 | `std::pair`, `std::tuple` | `tuple` | `Tuple2` … `Tuple4` | row |
 | `std::function` | callable | lambda | not available |
 | `EXTENSIBLE` class | subclass it | extend it | not available |
-| `std::invalid_argument` | `ValueError` | `IllegalArgumentException` | `#VALUE!` |
+| `std::invalid_argument`, `domain_error`, `length_error`, `range_error` | `ValueError` | `IllegalArgumentException` | `#VALUE!` |
 | `std::out_of_range` | `IndexError` | `IndexOutOfBoundsException` | `#VALUE!` |
+| `std::overflow_error` | `OverflowError` | `ArithmeticException` | `#VALUE!` |
+| `std::bad_alloc` | `MemoryError` | `OutOfMemoryError` | `#VALUE!` |
+| an exposed exception class | class | class | `#VALUE!` |
 | other exceptions | `RuntimeError` | `NativeException` | `#VALUE!` |
 
 ## Python
@@ -34,6 +37,10 @@ BusinessDayConvention("FOLLOWING,GBLO").roll(46037, "3M")       # 46037: 2026-01
 - Where a date is expected, a number is an Excel date (1900 date system), as in the Excel add-in.
   Dates are always returned as `datetime.date`. A number with a time of day (`46037.5`), or that
   Excel has no date for, is a `ValueError`. `datetime.datetime` is a `TypeError`.
+- Changing an object that C++ returned as `const` is a `TypeError`. An object that C++ lent to an
+  override raises `ReferenceError` when it is used after the call.
+- Importing a package checks that the packages it uses were built from the same headers, by the
+  same compiler and with the same class sizes; if not, it raises `ImportError` and says which.
 
 ## Java
 
@@ -51,6 +58,9 @@ LocalDate next = BusinessDayConvention.fromString("FOLLOWING,MINE").adjust(day);
 - The jar holds the native library of the platform it was built on.
 - The garbage collector frees C++ objects; `close()` frees one at once. An object that C++
   passes to an overridden method by reference is closed when that method returns.
+- Changing an object that C++ returned as `const` is an `IllegalArgumentException`.
+- `equals` uses the C++ `==`, and `hashCode` the C++ `hash()`. Without a `hash()` all objects of
+  the class have one hash code, so large hash maps are slow.
 - A class extends its first exposed base. `asX()` gives it as its other base `X`.
 - C++ calls overridden methods of `EXTENSIBLE` classes only.
 - An exception thrown in Java code that C++ calls comes out of the C++ call unchanged, unless
@@ -62,19 +72,25 @@ LocalDate next = BusinessDayConvention.fromString("FOLLOWING,MINE").adjust(day);
 ## Excel
 
 ```
-A1: =DT.DAY_COUNT_FRACTION.NEW("ACT_360")        ->  day_count_fraction:1
+A1: =DT.DAY_COUNT_FRACTION.NEW("ACT_360")        ->  day_count_fraction:k3x9q0-1
 A2: =DT.YEARFRAC(A1, B1, C1)                     ->  0.502777…
-A3: =MARKET.IBOR_INDEX_CONVENTION.MAKE("EUR-EURIBOR", "EUR", "ACT_360", "3M")
+A3: =MARKET.IBOR_INDEX_CONVENTION.MAKE("currency", "EUR", "tenor", "3M")
 ```
 
 - Names are `<PREFIX>.<CLASS>.<METHOD>`, or what `EXCEL("…")` says. The first argument of a
   method is the cell with the object. An object is accepted wherever one of its bases is:
   inherited methods are under the name of the base class.
-- `.NEW` calls a constructor. `.MAKE` builds a class that has public fields from their values.
+- `.NEW` calls a constructor. `.MAKE` builds a class that has public fields: give the name of a
+  field, its value, the next name, and so on, in any order. The others keep their default.
 - After a `#VALUE!`, `=<PREFIX>.LASTERROR()` gives the reason. An error value in an argument is
   passed on.
 - An object belongs to the cell that made it and is replaced when that cell is calculated
-  again. `=<PREFIX>.HANDLES()` lists them all. Pasting an object as a value therefore breaks it.
+  again. The last 256 replaced ones still work, because inserting a row moves cells without
+  calculating them. `=<PREFIX>.HANDLES()` lists them all. Pasting an object as a value therefore
+  breaks it sooner or later.
+- The text of an object holds a word that changes each time Excel starts. A reopened workbook
+  shows the old texts until it is calculated (Ctrl+Alt+F9); until then they give `#VALUE!`, never
+  another object.
 - Functions that only change an object are left out, because Excel would not know to
   calculate the cells that use it again.
 - Dates follow the 1900 date system. A date with a time of day is refused.

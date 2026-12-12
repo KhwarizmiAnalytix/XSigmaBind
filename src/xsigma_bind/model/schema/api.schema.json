@@ -16,6 +16,7 @@
     "schema_version": {"const": 1},
     "generator": {"type": "string"},
     "headers": {"type": "array", "items": {"type": "string"}},
+    "libraries": {"type": "object", "additionalProperties": {"type": "string"}},
     "headers_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "imports": {"type": "array", "items": {"type": "string"}},
     "classes": {"type": "array", "items": {"$ref": "#/$defs/class"}},
@@ -69,7 +70,10 @@
         "type": {"$ref": "#/$defs/typeref"},
         "default": {"type": ["string", "null"]},
         "default_spelling": {"type": ["string", "null"]},
-        "default_opaque": {"type": "boolean"}
+        "default_opaque": {"type": "boolean"},
+        "default_call": {"type": "boolean"},
+        "nullable": {"type": "boolean"},
+        "kept": {"type": "boolean"}
       }
     },
     "function": {
@@ -84,6 +88,7 @@
         "returns": {"$ref": "#/$defs/typeref"},
         "access": {"enum": ["public", "protected", "private"]},
         "const": {"type": "boolean"},
+        "ref_qualifier": {"enum": ["", "&"]},
         "noexcept": {"type": "boolean"},
         "virtual": {"type": "boolean"},
         "pure": {"type": "boolean"},
@@ -94,6 +99,7 @@
         "excel": {"type": ["string", "null"]},
         "only": {"$ref": "#/$defs/languages"},
         "inherited_from": {"type": ["string", "null"]},
+        "introduced": {"type": "boolean"},
         "overload_suffix": {"type": "string"},
         "qualname": {"type": "string"},
         "doc": {"$ref": "#/$defs/doc"},
@@ -110,6 +116,7 @@
         "type": {"$ref": "#/$defs/typeref"},
         "readonly": {"type": "boolean"},
         "static": {"type": "boolean"},
+        "no_pointer": {"type": "boolean"},
         "only": {"$ref": "#/$defs/languages"},
         "doc": {"$ref": "#/$defs/doc"},
         "location": {"$ref": "#/$defs/location"}
@@ -165,7 +172,8 @@
         "name": {"type": "string"},
         "exposed_name": {"type": "string"},
         "header": {"type": "string"},
-        "kind": {"enum": ["handle", "value"]},
+        "kind": {"enum": ["handle", "value", "exception"]},
+        "exception_base": {"type": "string"},
         "value_kind": {"type": ["string", "null"]},
         "bases": {"type": "array", "items": {"$ref": "#/$defs/base"}},
         "abstract": {"type": "boolean"},
@@ -173,6 +181,7 @@
         "polymorphic": {"type": "boolean"},
         "final": {"type": "boolean"},
         "copyable": {"type": "boolean"},
+        "assignable": {"type": "boolean"},
         "default_constructible": {"type": "boolean"},
         "has_virtual_destructor": {"type": "boolean"},
         "alias_of": {"type": ["string", "null"]},

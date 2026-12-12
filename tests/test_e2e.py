@@ -94,6 +94,29 @@ def _library(directory: Path) -> str:
     return next(str(p) for p in directory.iterdir() if p.suffix in (".dylib", ".so", ".dll"))
 
 
+def _check(script: str, *args: str, **env: str) -> None:
+    proc = subprocess.run([sys.executable, str(ROOT / "tests" / "e2e" / script), *args],
+                          env={**os.environ, **env}, capture_output=True, text=True, timeout=120,
+                          check=False)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_cases_in_python(built: Path) -> None:
+    _check("check_cases.py", PYTHONPATH=str(built / "cases" / "python"))
+
+
+def test_cases_in_the_c_abi(built: Path) -> None:
+    _check("check_cases_capi.py", _library(built / "cases" / "capi"))
+
+
+def test_cases_in_excel(built: Path) -> None:
+    _check("check_cases_excel.py", str(built / "cases" / "excel" / "cases.xll"))
+
+
+def test_cases_in_java(built: Path, tmp_path: Path) -> None:
+    _java("CheckCases", [built / "cases" / "java" / "cases.jar"], tmp_path)
+
+
 def test_c_abi_behaves(built: Path) -> None:
     proc = subprocess.run(
         [sys.executable, str(ROOT / "tests" / "e2e" / "check_capi.py"),
@@ -111,25 +134,29 @@ def test_excel_add_in_behaves(built: Path) -> None:
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
-@pytest.mark.parametrize("mode", [(), ("shutdown",)])
-def test_java_behaves(built: Path, tmp_path: Path, mode: tuple[str, ...]) -> None:
+def _java(program: str, libraries: list[Path], tmp_path: Path, *args: str) -> None:
     home = java_home()
     if home is None:
         pytest.skip("a JDK 21 or later is needed (JAVA_HOME)")
     preview = '"21' in (home / "release").read_text(encoding="utf-8")
-    jars = [str(built / "xsigma_bind" / "java" / "demo.jar"),
-            str(built / "second" / "java" / "second.jar")]
+    jars = list(map(str, libraries))
     flags = ["--release", "21", "--enable-preview"] if preview else []
     proc = subprocess.run(
         [str(home / "bin" / "javac"), *flags, "-cp", os.pathsep.join(jars), "-d", str(tmp_path),
-         str(ROOT / "tests" / "e2e" / "CheckJava.java")], capture_output=True, text=True,
+         str(ROOT / "tests" / "e2e" / f"{program}.java")], capture_output=True, text=True,
         check=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     proc = subprocess.run(
         [str(home / "bin" / "java"), *(["--enable-preview"] if preview else []),
          "--enable-native-access=ALL-UNNAMED", "-cp", os.pathsep.join([*jars, str(tmp_path)]),
-         "CheckJava", *mode], capture_output=True, text=True, timeout=120, check=False)
+         program, *args], capture_output=True, text=True, timeout=120, check=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("mode", [(), ("shutdown",)])
+def test_java_behaves(built: Path, tmp_path: Path, mode: tuple[str, ...]) -> None:
+    _java("CheckJava", [built / "xsigma_bind" / "java" / "demo.jar",
+                        built / "second" / "java" / "second.jar"], tmp_path, *mode)
 
 
 def test_packed_types_round_trip(built: Path) -> None:
@@ -144,6 +171,22 @@ def test_python_module_uses_another_modules_classes(built: Path) -> None:
     proc = subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": path},
                           capture_output=True, text=True, timeout=120, check=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize(("key", "value", "why"), [
+    ("headers", "0" * 64, "they were built from different headers"),
+    ("abi", "other", "it was built for other, this module for "),
+    ("classes", {"demo::shape": (1, 1)}, "demo::shape does not have the same size in both")])
+def test_python_module_built_differently_is_refused(
+        built: Path, key: str, value: object, why: str) -> None:
+    code = (f"import xsb_demo; xsb_demo._ext.__xsigma_bind__[{key!r}] = {value!r}\n"
+            "try: import xsb_second\nexcept ImportError as e: print(e)")
+    path = os.pathsep.join(str(built / x / "python") for x in ("xsigma_bind", "second"))
+    proc = subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": path},
+                          capture_output=True, text=True, timeout=120, check=False)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "xsb_demo and this module cannot exchange C++ objects" in proc.stdout, proc.stdout
+    assert why in proc.stdout and "Build both from the same sources" in proc.stdout
 
 
 def _interpreter(directory: Path, *args: str, name: str = "demopython",

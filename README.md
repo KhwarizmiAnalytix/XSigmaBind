@@ -25,8 +25,9 @@ annotated headers ──libclang──► api.json ──backends──► pytho
 | Part | State |
 |---|---|
 | Annotation vocabulary (`xsigma:*`), front-end, `api.json` schema v1 | Done |
-| Validation: unbound types, `auto` returns, value-kind members, multiple-inheritance name conflicts, non-virtual diamonds, `EXTENSIBLE` rules, Excel overload names | Done |
+| Validation: unbound types, types that cannot cross a language boundary, `auto` returns, value-kind members, names used twice, multiple-inheritance name conflicts, non-virtual diamonds, `EXTENSIBLE` rules, Excel overload names | Done |
 | Python backend (pybind11 3.x): value types, handles, enums, overloads, defaults, operators, properties, fields, callbacks, `std::optional`/`vector`/`map`, multiple inheritance, script subclasses (trampolines with `smart_holder`), registry clean-up at exit, `THREADSAFE` GIL release, template aliases, `bindings/extensions/python/` | Done |
+| One shared C++ library for several packages (`shared = true`) | Done; run so far on macOS |
 | CMake `xsigma_add_bindings()`, and `xsigma-bind init`, which writes a library's packaging project | Done |
 | DateTime pilot annotations (plan phase 2) | Done in DateTime: macro block, pilot API annotated, `binding_annotations_check` in CMake and Bazel |
 | Interpreter for debugging scripts into C++ (`xsigma_add_python_interpreter()`, like `vtkpython`) | Done; run so far on macOS |
@@ -35,6 +36,7 @@ annotated headers ──libclang──► api.json ──backends──► pytho
 | Excel backend: `.xll` add-in | Done; run so far in a mock Excel, not yet in Excel on Windows |
 | C# backend | Fails with "not implemented yet (plan phase 7)" |
 | Bazel rule, wheels for several platforms (cibuildwheel), jars for several platforms, `.pyi` stubs, Maven files | Not started |
+| Zero-copy matrices (NumPy, buffers), the function registry, one test specification shared by all languages | Not started |
 
 ## Install
 
@@ -126,7 +128,14 @@ cmake --install build --component java --prefix dist         # or excel, capi
 A library that uses another one's types names it under `[dependencies]`. The wheel build finds
 it as an installed Python package. Without one, pass `-DBINDINGS_IMPORTS=<datetime.api.json>`,
 and for Java `-DBINDINGS_IMPORT_JARS=<datetime.jar>`; `--component java` installs both files.
-Both libraries must be built from the same headers, which is checked.
+Both libraries must be built from the same headers, with the same compiler and options. Python
+and Java check this when the package is loaded.
+
+By default each package has its own copy of the C++ library, and of its global state: what one
+package registers, the C++ code of another does not see. With `shared = true` under `[library]`,
+the package ships the library as a shared one, and the packages that use its types load that copy.
+Set it for those packages as well. When repairing a Linux wheel of one of them, leave the library
+out: `auditwheel repair --exclude 'lib<name>.so*'`.
 
 To step from a failing Python script into the C++, build `datetimepython` and start it in a
 debugger: [docs/debugging.md](docs/debugging.md).
@@ -189,7 +198,8 @@ src/xsigma_bind/
   model/                 api.json dataclasses + JSON Schema, naming, resolution, validation,
                          value kinds, Doxygen parsing; lowering.py and excel.py: which
                          functions a language gets
-  backends/python/       pybind11 generator and Jinja2 templates, runtime/ (the interpreter)
+  backends/python/       pybind11 generator and Jinja2 templates, runtime/ (C++ support code
+                         and the interpreter)
   backends/capi/         C ABI: plan.py (the functions), generator, runtime/ (C and C++)
   backends/java/         Java classes over the C ABI, runtime/ (package io.xsigma.bind)
   backends/excel/        add-in generator, runtime/ (C++)
@@ -199,6 +209,7 @@ src/xsigma_bind/
                          xsigma_add_python_interpreter()
 tests/
   fixtures/demo/         small library covering every feature (+ extensions)
+  fixtures/cases/        C++ that is easy to bind wrongly; checked in every language
   fixtures/invalid/      one header per expected failure
   golden/                expected api.json and generated sources
   e2e/                   CMake project + checks run against the built module

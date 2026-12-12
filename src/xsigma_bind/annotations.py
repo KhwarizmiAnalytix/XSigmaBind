@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 PREFIX = "xsigma:"
 
 #: Tags that take no value.
-FLAG_TAGS = frozenset({"expose", "hide", "property", "threadsafe", "extensible"})
+FLAG_TAGS = frozenset({"expose", "hide", "property", "threadsafe", "extensible", "nullable",
+                       "kept"})
 #: Tags written as ``tag=value``.
 VALUE_TAGS = frozenset({"name", "excel", "only", "value"})
 
@@ -31,13 +32,14 @@ class Annotations:
     property: bool = False
     threadsafe: bool = False
     extensible: bool = False
+    nullable: bool = False
+    kept: bool = False
     name: str | None = None
     excel: str | None = None
     only: list[str] = field(default_factory=list)
     value: str | None = None
     #: Problems found while reading the strings (unknown tag, bad value).
     problems: list[str] = field(default_factory=list)
-
 
 
 def parse(strings: list[str]) -> Annotations:

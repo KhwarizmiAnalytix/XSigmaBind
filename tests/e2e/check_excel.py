@@ -9,10 +9,11 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 import sys
 from typing import Any
 
-from mock_excel import CellError, Excel, Missing
+from mock_excel import CellError, Excel, Missing, new_session
 
 NA, VALUE = CellError("#N/A"), CellError("#VALUE!")
 xl = Excel(sys.argv[1])
@@ -76,8 +77,11 @@ def check_objects() -> None:
     assert call("DEMO.POINT.NORM", point) == 5.0 and call("DEMO.POINT.NORMP", point, 1) == 7.0
     fails("y: a value is missing", "DEMO.POINT.NEW", 3)
     assert call("DEMO.POINT.X", call("DEMO.POINT.ADD", point, point, cell=(2, 2))) == 6.0
-    made = call("DEMO.POINT.MAKE", Missing, 7, cell=(2, 3))  # overload or fields
+    made = call("DEMO.POINT.MAKE", "Y", 7, "x", None, cell=(2, 3))  # in any order
     assert (call("DEMO.POINT.X", made), call("DEMO.POINT.Y", made)) == (0.0, 7.0)
+    fails('no field "3"; give the name of a field before each value: x, y', "DEMO.POINT.MAKE", 3, 4)
+    fails("x is given twice", "DEMO.POINT.MAKE", "x", 3, "x", 4)
+    fails("x: expected a number", "DEMO.POINT.MAKE", "x", "many")
     calendar = call("DEMO.EXCHANGE_CALENDAR.NEW", cell=(2, 4))  # as its second base
     assert call("DEMO.WEEKEND_RULE.IS_WEEKEND", calendar, day(2026, 12, 12)) is True
 
@@ -85,17 +89,35 @@ def check_objects() -> None:
 def check_lifetime() -> None:
     before = len(call("DEMO.HANDLES"))
     first = call("DEMO.CIRCLE.NEW", 1, cell=(9, 9))
-    second = call("DEMO.CIRCLE.NEW", 5, cell=(9, 9))  # the cell is calculated again
+    second = call("DEMO.CIRCLE.NEW", 5, cell=(9, 9))  # another formula is there now
     assert first != second and call("DEMO.CIRCLE.RADIUS", second) == 5.0
-    fails("calculate the cell that makes it again", "DEMO.CIRCLE.RADIUS", first)
+    assert call("DEMO.CIRCLE.RADIUS", first) == 1.0  # a new row may have moved its cell down
     listed = {row[0]: row[1:] for row in call("DEMO.HANDLES")}
-    assert len(listed) == before + 1 and listed[second] == ["demo::circle", "[Book1]Sheet1!9,9"]
+    assert len(listed) == before + 2 and listed[second] == ["demo::circle", "[Book1]Sheet1!9,9"]
+    assert listed[first] == ["demo::circle", "(replaced)"]
+    for _ in range(300):  # but objects do not pile up
+        call("DEMO.CIRCLE.NEW", 5, cell=(9, 7))
+    fails("calculate the cell that makes it again", "DEMO.CIRCLE.RADIUS", first)
+    assert len(call("DEMO.HANDLES")) <= before + 2 + 256
     assert call("DEMO.SHAPE_REGISTRY.REGISTER_SHAPE", "É", second) is True
     call("DEMO.CIRCLE.NEW", 1, cell=(9, 9))  # C++ still has the registered one
     back = call("DEMO.SHAPE_REGISTRY.FROM_STRING", "É", cell=(9, 8))
     assert call("DEMO.CIRCLE.RADIUS", back) == 5.0
     assert call("DEMO.SHAPE_REGISTRY.NAMES") == "É"
     assert call("DEMO.CIRCLE.NEW", 1, cell=None).startswith("circle:")  # from VBA
+
+
+def check_saved_workbook() -> None:
+    """The text of an object from another session never names one of this session."""
+    old = call("DEMO.CIRCLE.NEW", 6, cell=(5, 5))
+    assert re.fullmatch(r"circle:[0-9a-z]{6}-\d+", old), old
+    with new_session(sys.argv[1]) as later:
+        number = old.partition("-")[2]
+        ids = [later.call("DEMO.CIRCLE.NEW", 1, cell=(i, 0)) for i in range(int(number))]
+        assert ids[-1].endswith(f"-{number}")
+        assert later.call("DEMO.CIRCLE.RADIUS", old) == VALUE
+        error = later.call("DEMO.LASTERROR")
+        assert "in this session of Excel" in error and "Ctrl+Alt+F9" in error, error
 
 
 def check_tables() -> None:
@@ -110,6 +132,7 @@ def check_tables() -> None:
 
 
 if __name__ == "__main__":
-    for check in (check_registration, check_values, check_objects, check_lifetime, check_tables):
+    for check in (check_registration, check_values, check_objects, check_lifetime,
+                  check_saved_workbook, check_tables):
         check()
         print(f"ok {check.__name__}")

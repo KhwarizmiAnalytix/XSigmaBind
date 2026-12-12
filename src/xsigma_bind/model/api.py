@@ -90,6 +90,15 @@ class Param:
     #: The header has a default that could not be rewritten into a qualified
     #: expression; backends must let C++ apply it (e.g. one overload per arity).
     default_opaque: bool = False
+    #: Evaluating the default runs code or reads a variable (``now()``,
+    #: ``make_shared<options>()``), so it must be evaluated again for each call.
+    default_call: bool = False
+    #: The caller may pass null for the objects in this parameter: the default is null, or the
+    #: parameter is annotated ``NULLABLE``.
+    nullable: bool = False
+    #: ``KEPT``: C++ stores this pointer or reference in the object (constructor, method) or in
+    #: the result (static method, free function), so the argument must live as long.
+    kept: bool = False
 
 
 @dataclass
@@ -104,6 +113,8 @@ class Function:
     returns: TypeRef = field(default_factory=lambda: TypeRef("void", "void"))
     access: str = "public"
     const: bool = False
+    #: "&" for a ref-qualified method (``T& value() &``); methods with ``&&`` are not bound.
+    ref_qualifier: str = ""
     noexcept: bool = False
     virtual: bool = False
     pure: bool = False
@@ -114,8 +125,12 @@ class Function:
     threadsafe: bool = False
     excel: str | None = None
     only: list[str] = field(default_factory=list)
-    #: Unexposed base the member was copied from (plan section 4.1 rule 2).
+    #: Base the member was copied from: an unexposed one (plan section 4.1 rule 2), or the one
+    #: named by a using declaration.
     inherited_from: str | None = None
+    #: Brought in with ``using Base::name``: call it as a member of the class itself, because
+    #: the base may be private.
+    introduced: bool = False
     #: Parameter types, e.g. "date_date". Part of every C ABI name, overloaded or not, so
     #: adding an overload never renames an existing function.
     overload_suffix: str = ""
@@ -132,6 +147,9 @@ class Field:
     type: TypeRef
     readonly: bool = False
     static: bool = False
+    #: ``&class::name`` does not work (a reference, a bit-field, or a member of a private base
+    #: brought in with ``using``): read and write it through an object.
+    no_pointer: bool = False
     only: list[str] = field(default_factory=list)
     doc: Doc = field(default_factory=Doc)
     location: Location = field(default_factory=Location)
@@ -175,15 +193,19 @@ class Class:
     name: str
     exposed_name: str
     header: str
-    #: "handle" (shared object) or "value" (converted to a native type).
+    #: "handle" (shared object), "value" (converted to a native type) or "exception".
     kind: str = "handle"
     value_kind: str | None = None
+    #: When ``kind`` is "exception": the nearest base in ``lowering.EXCEPTIONS``.
+    exception_base: str = ""
     bases: list[Base] = field(default_factory=list)
     abstract: bool = False
     extensible: bool = False
     polymorphic: bool = False
     final: bool = False
     copyable: bool = True
+    #: One object can be assigned to another (not if it has const or reference members).
+    assignable: bool = True
     default_constructible: bool = False
     has_virtual_destructor: bool = False
     #: Template specialization exposed through an annotated alias.
@@ -193,7 +215,8 @@ class Class:
     fields: list[Field] = field(default_factory=list)
     #: Qualified names of nested enums.
     enums: list[str] = field(default_factory=list)
-    #: Names brought in with ``using Base::name`` (resolve multiple-inheritance conflicts).
+    #: Names brought in with ``using Base::name``. The members themselves are in ``methods``
+    #: and ``fields``, marked ``introduced``.
     using_names: list[str] = field(default_factory=list)
     # -- filled by resolution ------------------------------------------------
     #: Exposed bases after skipping unexposed ones (direct, in declaration order).
@@ -231,6 +254,9 @@ class Module:
     schema_version: int = 1
     generator: str = ""
     headers: list[str] = field(default_factory=list)
+    #: CMake target of each shared library the module needs -> the Python package that ships it
+    #: (this module's, or one it imports), so that every module loads the same copy.
+    libraries: dict[str, str] = field(default_factory=dict)
     #: Fingerprint of those headers; an importing module must see the same ones.
     headers_digest: str = ""
     #: Names of modules whose api.json was imported (their types resolve as imported).

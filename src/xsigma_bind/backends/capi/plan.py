@@ -25,9 +25,13 @@ from xsigma_bind.model.api import (
 )
 from xsigma_bind.model.lowering import (
     arities,
+    assigned_type,
     crossing_problem,
+    field_problem,
+    forwarded,
     ordered_classes,
     selected,
+    virtual_problem,
     virtuals,
 )
 from xsigma_bind.model.resolve import overload_suffix
@@ -50,6 +54,10 @@ class CParam:
     type: TypeRef
     #: A key of ``DIRECT``, "packed" or "callback".
     form: str
+    #: Null stands for "no object"; otherwise the call fails.
+    nullable: bool = False
+    #: C++ stores a reference to the object.
+    kept: bool = False
 
 
 @dataclass
@@ -114,7 +122,7 @@ class _Planner:
         if fn.kind != "constructor":
             types.append((fn.returns, True))
         for t, result in types:
-            why = crossing_problem(t, result, self.index)
+            why = crossing_problem(t, result, self.index, "capi")
             if why:
                 self.sink.error(
                     f"{name} cannot be called through the C ABI: {t.cpp}: {why}",
@@ -130,7 +138,8 @@ class _Planner:
             member: Field | None = None) -> None:
         probe = Function("", "", "", params=params)
         name = f"{self.prefix}_{stem}" + ("" if member else f"__{overload_suffix(probe)}")
-        fn = CFunction(name, kind, [CParam(p.name, p.type, form(p.type, self.index)) for p in params],
+        fn = CFunction(name, kind, [CParam(p.name, p.type, form(p.type, self.index),
+                                       p.nullable or kind == "set", p.kept) for p in params],
                        returns, result, cls, source, member)
         other = self.names.get(name)
         if other is None:
@@ -156,17 +165,14 @@ class _Planner:
         stem = self.class_stem(cls)
         me = TypeRef("record", cls.qualname, name=cls.qualname)
         if cls.extensible:
-            methods = []
+            methods = forwarded(cls, self.index, "capi")
             for m, owner in virtuals(cls, self.index):
-                # A reference result would have to outlive the callback that produced it.
-                if m.returns.ref or not self.check(m, owner):
-                    if m.pure:
-                        self.sink.error(
-                            f"{owner}::{m.name} returns a reference, so it cannot be "
-                            "implemented through the C ABI", m.location.file, m.location.line,
-                            hint="return a value or a std::shared_ptr")
-                    continue
-                methods.append((m, owner))
+                if m.pure and (m, owner) not in methods:
+                    self.sink.error(
+                        f"{owner}::{m.name} cannot be implemented through the C ABI: "
+                        f"{virtual_problem(m, self.index, 'capi')}",
+                        m.location.file, m.location.line,
+                        hint="change the type, for example to a value or a std::shared_ptr")
             if len(methods) > 64:
                 self.sink.error(f"{cls.qualname} has more than 64 overridable methods",
                                 cls.location.file, cls.location.line)
@@ -198,8 +204,7 @@ class _Planner:
         for f in cls.fields:
             if not selected(f.only, *LANGUAGES):
                 continue
-            why = crossing_problem(f.type, False, self.index) \
-                or crossing_problem(f.type, True, self.index)
+            why = field_problem(f, self.index, "capi")
             if why:
                 self.sink.error(f"{cls.qualname}::{f.name} cannot be read through the C ABI: "
                                 f"{f.type.cpp}: {why}", f.location.file, f.location.line,
@@ -208,7 +213,7 @@ class _Planner:
             name = naming.strip_member_suffix(f.exposed_name)
             self.add(f"{stem}_get_{name}", "get", [], f.type, form(f.type, self.index), cls, member=f)
             if not f.readonly:
-                self.add(f"{stem}_set_{name}", "set", [Param("value", f.type)],
+                self.add(f"{stem}_set_{name}", "set", [Param("value", assigned_type(f))],
                          TypeRef("void", "void"), "void", cls, member=f)
 
     def run(self) -> Plan:

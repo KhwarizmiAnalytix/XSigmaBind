@@ -41,7 +41,7 @@ from xsigma_bind.model.api import (
     TypeRef,
 )
 from xsigma_bind.model.docs import docstring
-from xsigma_bind.model.lowering import selected
+from xsigma_bind.model.lowering import exception_mapping, selected
 from xsigma_bind.model.value_kinds import has_invalid
 from xsigma_bind.plugins import value_kinds
 
@@ -100,6 +100,9 @@ class _Java:
             for fn in plan.functions:
                 if fn.cls is not None:
                     self.by_class.setdefault(fn.cls.qualname, []).append(fn)
+        self.exceptions = sorted((c for c in module.classes
+                                  if c.kind == "exception" and selected(c.only, "java")),
+                                 key=lambda c: c.qualname)
         self.codecs: dict[str, tuple[str, str]] = {}
         self.members: dict[str, dict[tuple[str, ...], _Method]] = {}
         self.library = self.library_class(module)
@@ -260,7 +263,8 @@ class _Java:
                           and f.cls is not None and f.cls.extensible)
             out.append(m)
         for v, owner in self.overridable.get(qualname, []):
-            if v.override_only and owner == qualname:
+            # A base that scripts cannot extend does not declare it.
+            if v.override_only and (owner == qualname or owner not in self.overridable):
                 params = [CParam(p.name, p.type, "") for p in v.params]
                 out.append(_Method(self.method_name(v.exposed_name, len(params), v.returns), params,
                                    v.returns, None, abstract=v.pure, protected=True, doc=v.doc,
@@ -362,12 +366,18 @@ class _Java:
                             f'"{fn.name[len(prefix):]}", "{letters}");')
         return f"F{list(out).index(fn.name)}"
 
+    def read(self, reader: str, t: TypeRef) -> str:
+        """Expression for an argument that C++ passes to Java code."""
+        cls = self.index.classes.get(t.name) if t.category == "record" else None
+        lent = cls is not None and cls.kind == "handle" and (cls.polymorphic or not cls.copyable)
+        return f"{reader}.lent({self.codec(t)})" if lent else f"{self.codec(t)}.read({reader})"
+
     def argument(self, p: CParam, name: str, setup: list[str]) -> list[str]:
         t = p.type
         if p.form == "packed":
             return [f"xcall.pack({self.codec(t)}, {name})", "xcall.size()"]
         if p.form == "callback":
-            args = ", ".join(f"{self.codec(a)}.read(xin)" for a in t.args[1:])
+            args = ", ".join(self.read("xin", a) for a in t.args[1:])
             call = f"{name}.apply({args})"
             body = f"{call}" if t.args[0].category == "void" else \
                 f"{self.codec(t.args[0])}.write(xout, {call})"
@@ -489,13 +499,7 @@ class _Java:
             table.append(f'                    new {RT}.ScriptType.Virtual("{name}"{classes})')
             args, reads = [], []
             for j, p in enumerate(v.params):
-                read = f"{self.codec(p.type)}.read(in)"
-                target = self.index.classes.get(p.type.name) if p.type.category == "record" \
-                    else None
-                if target is not None and target.kind == "handle" and (
-                        target.polymorphic or not target.copyable):
-                    read = f"in.lent({self.codec(p.type)})"
-                reads.append(f"                var a{j} = {read};")
+                reads.append(f"                var a{j} = {self.read('in', p.type)};")
                 args.append(f"a{j}")
             call = f"self.{name}({', '.join(args)})"
             if v.returns.category != "void":
@@ -525,11 +529,13 @@ class _Java:
             body += ["", *self.method(m, handles, m.abstract)]
             if m.fn is not None and m.fn.kind == "operator" and m.name == "equalTo" \
                     and self.record(m.params[0].type) == cls.qualname:
+                hashed = self.hashed(every)
                 body += ["", "    @Override", "    public boolean equals(Object other) {",
                          f"        return other instanceof {simple} o && equalTo(o);", "    }", "",
-                         "    /** The same for all: C++ gives no hash that agrees with its ==. */",
+                         *([] if hashed else [("    /** The same for all, so slow in large maps: give "
+                                               "the C++ class a hash() that agrees with ==. */")]),
                          "    @Override", "    public int hashCode() {",
-                         f"        return {simple}.class.hashCode();", "    }"]
+                         f"        return {hashed or f'{simple}.class.hashCode()'};", "    }"]
         chain = {base, *self.index.classes[base].ancestors} if base else set()
         for other in cls.ancestors:
             if other not in chain and other in self.index.classes:
@@ -558,6 +564,28 @@ class _Java:
         extra = f" implements {simple}Extension" if f"{simple}Extension" in self.extensions else ""
         head = f"public {'abstract ' if abstract else ''}class {simple} extends {extends}{extra} {{"
         return "\n".join([*doc, head, *handles.values(), *body, "}"]) + "\n"
+
+    @staticmethod
+    def hashed(methods: dict[tuple[str, ...], _Method]) -> str:
+        """The hash code from the C++ ``hash()``, or "" if the class has none."""
+        m = methods.get(("hash",))
+        if m is None or m.static or m.fn is None or m.fn.result != "int":
+            return ""
+        return "Long.hashCode(hash())"
+
+    def exception_file(self, cls: Class) -> str:
+        simple = self.simple(cls.qualname)
+        base = next((self.name(a) for a in cls.ancestors
+                     if a in self.index.classes and self.index.classes[a].kind == "exception"
+                     and selected(self.index.classes[a].only, "java")),
+                    "")
+        if not base:
+            standard = exception_mapping(cls).java
+            base = f"{RT if standard == 'NativeException' else 'java.lang'}.{standard}"
+        return "\n".join([*self.javadoc(cls.doc, ""), f"public class {simple} extends {base} {{",
+                          "    private static final long serialVersionUID = 1L;", "",
+                          f"    public {simple}(String message) {{", "        super(message);",
+                          "    }", "}"]) + "\n"
 
     def enum_file(self, enum: Enum) -> str:
         simple = self.simple(enum.qualname)
@@ -627,6 +655,8 @@ class _Java:
             make = f"{simple}.Native" if abstract else simple
             out.append(f'        LIB.register("{cls.qualname}", {simple}.class, '
                        f"h -> new {make}(h));")
+        out += [f'        LIB.registerError("{c.qualname}", {self.simple(c.qualname)}::new);'
+                for c in self.exceptions]
         return "\n".join([*out, "    }", "", f"    private {self.library}() {{}}", "}"]) + "\n"
 
     def run(self) -> list[GeneratedFile]:
@@ -644,6 +674,8 @@ class _Java:
         for cls in self.plans[self.module.name].classes:
             if selected(cls.only, "java"):
                 add(self.simple(cls.qualname), self.class_file(cls), cls.location)
+        for cls in self.exceptions:
+            add(self.simple(cls.qualname), self.exception_file(cls), cls.location)
         for enum in self.module.enums:
             if selected(enum.only, "java"):
                 add(self.simple(enum.qualname), self.enum_file(enum), enum.location)

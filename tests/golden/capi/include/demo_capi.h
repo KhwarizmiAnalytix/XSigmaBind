@@ -10,12 +10,14 @@ extern "C" {
 
 /* XSIGMA_CAPI_VERSION this library was built with. */
 XSIGMA_CAPI_EXPORT int32_t demo_capi_version(void);
-/* Fingerprint of the C++ headers of `module` (this one, or one whose types it uses)
- * that this library was built with; NULL if unknown. Two libraries may exchange
- * objects only when they report the same one. */
-XSIGMA_CAPI_EXPORT const char* demo_headers_digest(const char* module);
+/* How this library sees the classes of `module` (its own, or of a module it uses): the
+ * headers, the compiler and the sizes; NULL if unknown. Two libraries may exchange
+ * objects only when they report the same text. */
+XSIGMA_CAPI_EXPORT const char* demo_build_id(const char* module);
 /* Message of the last failed call on this thread. */
 XSIGMA_CAPI_EXPORT const char* demo_last_error(void);
+/* C++ class of that error when it is one of the library's own, else NULL. */
+XSIGMA_CAPI_EXPORT const char* demo_last_error_type(void);
 /* Memory for callback results; frees strings and packed results. */
 XSIGMA_CAPI_EXPORT void* demo_alloc(int64_t size);
 XSIGMA_CAPI_EXPORT void demo_free(void* memory);

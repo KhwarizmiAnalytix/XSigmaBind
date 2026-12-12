@@ -8,7 +8,39 @@
 #include "demo/calendar.h"
 #include "demo/date.h"
 
-namespace py = pybind11;
+namespace pybind11
+{
+namespace detail
+{
+template <>
+struct type_caster<std::shared_ptr<demo::exchange_calendar>> : xsigma_bind::shared_caster<demo::exchange_calendar>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<const demo::exchange_calendar>> : xsigma_bind::shared_caster<const demo::exchange_calendar>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<demo::holiday_source>> : xsigma_bind::shared_caster<demo::holiday_source>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<const demo::holiday_source>> : xsigma_bind::shared_caster<const demo::holiday_source>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<demo::weekend_rule>> : xsigma_bind::shared_caster<demo::weekend_rule>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<const demo::weekend_rule>> : xsigma_bind::shared_caster<const demo::weekend_rule>
+{
+};
+}  // namespace detail
+}  // namespace pybind11
+
+namespace py  = pybind11;
+namespace xsb = xsigma_bind;
 
 namespace
 {

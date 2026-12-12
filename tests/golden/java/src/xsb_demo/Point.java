@@ -100,7 +100,7 @@ public class Point extends io.xsigma.bind.NativeObject implements PointExtension
         return other instanceof Point o && equalTo(o);
     }
 
-    /** The same for all: C++ gives no hash that agrees with its ==. */
+    /** The same for all, so slow in large maps: give the C++ class a hash() that agrees with ==. */
     @Override
     public int hashCode() {
         return Point.class.hashCode();

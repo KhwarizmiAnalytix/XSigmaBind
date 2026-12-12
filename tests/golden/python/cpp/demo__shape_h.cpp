@@ -8,7 +8,47 @@
 #include "demo/shape.h"
 #include "demo/date.h"
 
-namespace py = pybind11;
+namespace pybind11
+{
+namespace detail
+{
+template <>
+struct type_caster<std::shared_ptr<demo::circle>> : xsigma_bind::shared_caster<demo::circle>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<const demo::circle>> : xsigma_bind::shared_caster<const demo::circle>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<demo::shape>> : xsigma_bind::shared_caster<demo::shape>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<const demo::shape>> : xsigma_bind::shared_caster<const demo::shape>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<demo::shape_registry>> : xsigma_bind::shared_caster<demo::shape_registry>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<const demo::shape_registry>> : xsigma_bind::shared_caster<const demo::shape_registry>
+{
+};
+template <>
+struct type_caster<std::function<double(double)>> : xsigma_bind::function_caster<double, double>
+{
+};
+template <>
+struct type_caster<std::vector<std::shared_ptr<const demo::shape>>> : xsigma_bind::container_caster<std::vector<std::shared_ptr<const demo::shape>>, list_caster<std::vector<std::shared_ptr<const demo::shape>>, std::shared_ptr<const demo::shape>>>
+{
+};
+}  // namespace detail
+}  // namespace pybind11
+
+namespace py  = pybind11;
+namespace xsb = xsigma_bind;
 
 namespace
 {
@@ -32,8 +72,12 @@ public:
     using xsb_ret_2 = int;
     int sides() const noexcept override
     {
-        try { PYBIND11_OVERRIDE_NAME(xsb_ret_2, xsb_base, "sides", sides, ); }
-        catch (py::error_already_set& e) {
+        try
+        {
+            PYBIND11_OVERRIDE_NAME(xsb_ret_2, xsb_base, "sides", sides, );
+        }
+        catch (py::error_already_set& e)
+        {
             py::gil_scoped_acquire xsb_gil;
             e.discard_as_unraisable("demo::shape::sides");
         }
@@ -65,7 +109,7 @@ void xsb_define_demo__shape(py::module_& m)
     auto cls = py::reinterpret_borrow<xsb_class_demo__shape>(m.attr("Shape"));
     cls.def(py::init_alias<>(), "");
     cls.def(py::init_alias<demo::color_enum>(), py::arg("c"), "");
-    cls.def_property("color", static_cast<demo::color_enum (demo::shape::*)() const>(&demo::shape::color), static_cast<void (demo::shape::*)(demo::color_enum)>(&demo::shape::set_color), "");
+    cls.def_property("color", static_cast<demo::color_enum (demo::shape::*)() const>(&demo::shape::color), xsb::setter<demo::shape>(static_cast<void (demo::shape::*)(demo::color_enum)>(&demo::shape::set_color), xsb::mutates<false, 0>()), "");
     cls.def("area", static_cast<double (demo::shape::*)() const>(&demo::shape::area), R"xsbdoc(Area of the shape.)xsbdoc");
     cls.def("name", static_cast<std::string (demo::shape::*)() const>(&demo::shape::name), R"xsbdoc(Human-readable name.)xsbdoc");
     cls.def("sides", static_cast<int (demo::shape::*)() const>(&demo::shape::sides), R"xsbdoc(Number of sides (0 for curves).)xsbdoc");
@@ -107,7 +151,7 @@ void xsb_define_demo__shape_registry(py::module_& m)
 {
     auto cls = py::reinterpret_borrow<xsb_class_demo__shape_registry>(m.attr("ShapeRegistry"));
     cls.def(py::init<>(), "");
-    cls.def_static("register_shape", static_cast<void (*)(const std::string&, std::shared_ptr<const demo::shape>)>(&demo::shape_registry::register_shape), py::arg("key"), py::arg("value"), "");
+    cls.def_static("register_shape", static_cast<void (*)(const std::string&, std::shared_ptr<const demo::shape>)>(&demo::shape_registry::register_shape), py::arg("key"), py::arg("value").none(false), "");
     cls.def_static("unregister_shape", static_cast<void (*)(const std::string&)>(&demo::shape_registry::unregister_shape), py::arg("key"), "");
     cls.def_static("is_registered", static_cast<bool (*)(const std::string&)>(&demo::shape_registry::is_registered), py::arg("key"), "");
     cls.def_static("from_string", static_cast<std::shared_ptr<const demo::shape> (*)(const std::string&)>(&demo::shape_registry::from_string), py::arg("key"), "");

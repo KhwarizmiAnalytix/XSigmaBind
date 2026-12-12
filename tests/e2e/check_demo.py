@@ -90,7 +90,7 @@ def check_handles() -> None:
     c = d.Circle(2.0)
     assert c.color is d.Color.BLUE and c.radius() == 2.0
     assert abs(c.scaled_area() - 2 * c.area()) < 1e-12
-    assert d.Circle(1.0) == d.Circle(1.0) and not d.Circle(1.0) == d.Circle(2.0)
+    assert d.Circle(1.0) == d.Circle(1.0) and (d.Circle(1.0) == d.Circle(2.0)) is False
     assert d.apply_twice(lambda x: x * 3, 1.0) == 9.0
     p = d.Point(3, 4)
     assert p.norm() == 5.0 and p.norm(1.0) == 7.0

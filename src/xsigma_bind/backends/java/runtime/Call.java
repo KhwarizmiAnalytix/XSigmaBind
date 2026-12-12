@@ -122,6 +122,10 @@ public final class Call implements AutoCloseable {
             return;
         }
         String message = library.lastError();
+        Throwable own = library.ownError(message);
+        if (own != null) {
+            throw failure(own);
+        }
         if (status == CALLBACK_FAILED) {
             Throwable cause = Callback.takeFailure();
             if (cause != null && message.equals(cause.toString())) {
@@ -131,6 +135,8 @@ public final class Call implements AutoCloseable {
         throw switch (status) {
             case 1 -> new IllegalArgumentException(message);
             case 2 -> new IndexOutOfBoundsException(message);
+            case 5 -> new ArithmeticException(message);
+            case 6 -> throw new OutOfMemoryError(message);
             default -> new NativeException(message);
         };
     }

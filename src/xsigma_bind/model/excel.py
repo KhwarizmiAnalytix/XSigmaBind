@@ -8,7 +8,8 @@ its own. So:
 
 * Names are ``<PREFIX>.<CLASS>.<METHOD>``; a constructor is ``.NEW``; ``EXCEL("...")`` wins.
 * Overloads that only add parameters at the end become one function. Any others need a name.
-* ``.MAKE`` builds a class with public fields from their values.
+* ``.MAKE`` builds a class with public fields from pairs of a name and a value, so that a
+  formula keeps its meaning when the fields move in the C++ class.
 * What only changes an object (setters, non-const methods without a result) is left out: the
   cells that use the object would not know that it changed.
 """
@@ -32,6 +33,7 @@ from xsigma_bind.model.api import (
 )
 from xsigma_bind.model.lowering import (
     arities,
+    assigned_type,
     crossing_problem,
     ordered_classes,
     selected,
@@ -50,7 +52,7 @@ class ExcelFunction:
     overloads: dict[int, Function] = field(default_factory=dict)
     cls: Class | None = None
     member: Field | None = None
-    #: For "make": the fields, in the order of ``params``.
+    #: For "make": the fields that can be set. ``params`` are pairs of a name and a value.
     fields: list[Field] = field(default_factory=list)
     threadsafe: bool = False
     doc: Doc = field(default_factory=Doc)
@@ -78,9 +80,7 @@ def _problem(t: TypeRef, result: bool, index: TypeIndex) -> str:
         return ""
     if t.category == "function":
         return "a cell cannot hold a function"
-    if t.category == "span" and not t.args[0].const:
-        return "the caller would not see changes made through the span"
-    return crossing_problem(t, result, index) or (
+    return crossing_problem(t, result, index, "excel") or (
         "it does not fit in rows and columns" if rank(t) > 2 else "")
 
 
@@ -100,6 +100,10 @@ class _Planner:
         if fn.kind == "operator" and not fn.const:
             return False
         if fn.kind == "method" and not fn.const and fn.returns.category == "void":
+            return False
+        if fn.kind in ("static", "function") and any(p.kept for p in fn.params):
+            self.notes.append(f"{fn.location.file}:{fn.location.line}: {owner}::{fn.name} has no "
+                              "Excel function: no cell would own the argument that C++ keeps")
             return False
         types = [(p.type, False) for p in fn.params]
         if fn.kind != "constructor":
@@ -179,15 +183,19 @@ class _Planner:
                    if a in self.index.classes]
         fields = [f for c in [*lineage, cls] for f in c.fields
                   if not f.static and not f.readonly and selected(f.only, "excel")
-                  and not _problem(f.type, False, self.index)]
+                  and not _problem(assigned_type(f), False, self.index)]
         if cls.abstract or not cls.default_constructible or not fields:
             return
-        params = [Param(naming.strip_member_suffix(f.exposed_name), f.type, default="") for f in fields]
+        text = TypeRef("string", "std::string")
+        names = ", ".join(naming.strip_member_suffix(f.exposed_name) for f in fields)
+        pairs = range(1, min(len(fields), MAX_ARGUMENTS // 2) + 1)
+        params = [Param(f"{what}{i}", text, default="") for i in pairs for what in ("field", "value")]
         self.functions.append(ExcelFunction(
             f"{scope}.MAKE".upper(), "make", params, {}, cls, fields=fields,
             doc=Doc(brief=f"New object: {cls.exposed_name} with these values; the others keep "
-                          "their default.", params={p.name: f.doc.brief for p, f in zip(
-                              params, fields, strict=True) if f.doc.brief}),
+                          "their default.",
+                    params={p.name: f"Name of a field: {names}." if p.name.startswith("field")
+                            else "Its value." for p in params}),
             location=cls.location))
 
     def run(self) -> None:

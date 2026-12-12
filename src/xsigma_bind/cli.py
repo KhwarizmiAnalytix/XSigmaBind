@@ -54,7 +54,8 @@ def _stale_imports(imported: list[Module], flags: list[str]) -> list[Diagnostic]
     out: list[Diagnostic] = []
     for mod in imported:
         root = next((r for r in roots if mod.headers and (r / mod.headers[0]).is_file()), None)
-        if mod.headers_digest and root and digest(root, mod.headers) != mod.headers_digest:
+        found = digest(roots, mod.headers)
+        if mod.headers_digest and root and found != mod.headers_digest:
             out.append(Diagnostic(
                 Severity.ERROR, f"the {mod.name} headers in {root} differ from the ones "
                 f"{mod.package or mod.name} was built from; objects passed between the two "
@@ -105,6 +106,10 @@ def cmd_parse(args: argparse.Namespace) -> int:
     result = parse(opts)
     imported = _imports(args.imports or [])
     result.module.imports = sorted(m.name for m in imported)
+    libraries = {name: args.package or args.module.lower() for name in args.library or []}
+    for m in imported:
+        libraries.update(m.libraries)
+    result.module.libraries = dict(sorted(libraries.items()))
     index = resolve(result.module, result.support, imported)
     diags = [*result.diagnostics.items, *_stale_imports(imported, flags), *validate(result.module, index, _languages(args.languages))]
     _print(diags)
@@ -273,6 +278,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--libclang", help="libclang shared library to use")
     p.add_argument("--import", dest="imports", action="append",
                    help="api.json of a dependency whose types this module uses")
+    p.add_argument("--library", action="append", metavar="NAME",
+                   help="shared library that the package ships (repeatable)")
     p.add_argument("--languages", default="python",
                    help="languages to validate for (comma separated; default: python)")
     p.add_argument("--out", required=True, help="api.json to write")

@@ -10,6 +10,13 @@ import atexit as _atexit
 from typing import Any as _Any
 
 {% endif %}
+{% if dependencies %}
+# First: they may ship a shared C++ library that this module uses too.
+{% for d in dependencies %}
+import {{ d }} as _{{ d | replace(".", "_") }}  # noqa: F401
+{% endfor %}
+
+{% endif %}
 from . import {{ ext }} as _ext
 from .{{ ext }} import *  # noqa: F401,F403
 

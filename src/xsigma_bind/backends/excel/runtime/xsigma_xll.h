@@ -101,8 +101,10 @@ bool unset(const cell* argument);  // left out, or an empty cell
 int count(std::initializer_list<const cell*> arguments, std::initializer_list<int> allowed);
 
 //---------------------------------------------------------------------- objects in cells
-// An object is shown as text such as "circle:7". It belongs to the cell that made it, and is
-// dropped when that cell is calculated again.
+// An object is shown as text such as "circle:k3x9q0-7": its class, a word that is different in
+// every session (a saved workbook still shows the old texts), and a number. It belongs to the
+// cell that made it. When that cell is calculated again the object is dropped, but only after
+// many others: cells are known by position, so the old text may just have moved to another cell.
 std::string                    keep(xsigma_object* object);
 std::shared_ptr<xsigma_object> find(const cell& c);
 
@@ -371,6 +373,18 @@ std::shared_ptr<T> pointer(const cell* c, const char* name)
     if (blank(*c)) { return nullptr; }
     return argument<std::shared_ptr<T>>(c, name);
 }
+
+// The arguments of .MAKE: the name of a field, its value, another name, and so on, in any order.
+// Names rather than positions, so that formulas keep their meaning when the C++ fields move.
+class fields
+{
+public:
+    fields(std::initializer_list<const cell*> pairs, std::vector<const char*> names);
+    const cell* value(const char* name) const;  // nullptr: keep the default
+
+private:
+    std::map<std::string_view, const cell*> given_;
+};
 
 // The object a method is called on.
 inline std::shared_ptr<xsigma_object> self(const cell* c)

@@ -200,17 +200,34 @@ public:
 
 extern "C" {
 int32_t demo_capi_version(void) { return XSIGMA_CAPI_VERSION; }
-const char* demo_headers_digest(const char* module)
+const char* demo_build_id(const char* module)
 {
     if (module == nullptr) { return nullptr; }
-    if (std::strcmp(module, "Demo") == 0) { return "1534017c3cc1bb153588bbe85851483b0e6f6f692d9ee393e1a5afe39427fbcf"; }
+    if (std::strcmp(module, "Demo") == 0)
+    {
+        static const std::string id = xsigma_capi::build_id(
+            "ec6b0e929711b14783789585bef112286f2fa6bb673f03d6ee6fb1d38d6fc690", {
+            {sizeof(demo::circle), alignof(demo::circle)},
+            {sizeof(demo::date), alignof(demo::date)},
+            {sizeof(demo::exchange_calendar), alignof(demo::exchange_calendar)},
+            {sizeof(demo::holiday_source), alignof(demo::holiday_source)},
+            {sizeof(demo::point), alignof(demo::point)},
+            {sizeof(demo::shape), alignof(demo::shape)},
+            {sizeof(demo::shape_registry), alignof(demo::shape_registry)},
+            {sizeof(demo::tenor), alignof(demo::tenor)},
+            {sizeof(demo::vector_d), alignof(demo::vector_d)},
+            {sizeof(demo::weekend_rule), alignof(demo::weekend_rule)},
+        });
+        return id.c_str();
+    }
     return nullptr;
 }
 const char* demo_last_error(void) { return xsigma_capi::last_error().c_str(); }
+const char* demo_last_error_type(void) { return xsigma_capi::last_error_type(); }
 void* demo_alloc(int64_t size)
 { return size < 0 ? nullptr : std::malloc(static_cast<std::size_t>(size) + 1); }
 void demo_free(void* memory) { std::free(memory); }
-void demo_release(xsigma_object* object) { delete object; }
+void demo_release(xsigma_object* object) { xsigma_capi::release(object); }
 int32_t demo_clone(const xsigma_object* object, xsigma_object** result)
 {
     return xsigma_capi::guarded([&] {
@@ -539,7 +556,7 @@ int32_t demo_point_origin__void(xsigma_object** result)
 int32_t demo_point_get_x(const xsigma_object* self, double* result)
 {
     return xsigma_capi::guarded([&] {
-        *xsigma_capi::out(result) = static_cast<double>(xsigma_capi::get<demo::point>(self).x_);
+        *xsigma_capi::out(result) = static_cast<double>(xsigma_capi::get<const demo::point>(self).x_);
     });
 }
 
@@ -554,7 +571,7 @@ int32_t demo_point_set_x(const xsigma_object* self, double a0_value)
 int32_t demo_point_get_y(const xsigma_object* self, double* result)
 {
     return xsigma_capi::guarded([&] {
-        *xsigma_capi::out(result) = static_cast<double>(xsigma_capi::get<demo::point>(self).y_);
+        *xsigma_capi::out(result) = static_cast<double>(xsigma_capi::get<const demo::point>(self).y_);
     });
 }
 
@@ -577,7 +594,7 @@ int32_t demo_shape_registry_register_shape__string_shared_ptr_shape(const char* 
 {
     return xsigma_capi::guarded([&] {
         std::string v0 = xsigma_capi::text(a0_key);
-        demo::shape_registry::register_shape(v0, xsigma_capi::share<const demo::shape>(a1_value));
+        demo::shape_registry::register_shape(v0, xsigma_capi::given(xsigma_capi::share<const demo::shape>(a1_value)));
     });
 }
 

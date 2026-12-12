@@ -4,7 +4,9 @@
 
 #include <chrono>
 #include <cctype>
+#include <deque>
 #include <mutex>
+#include <random>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -181,12 +183,29 @@ struct cache
     std::mutex                                            guard;
     std::map<std::string, std::shared_ptr<xsigma_object>> objects;
     std::map<std::string, std::vector<std::string>>       by_cell;
+    std::deque<std::string>                               replaced;  // oldest first
     int64_t                                               next = 1;
 };
+constexpr std::size_t MAX_REPLACED = 256;
 cache& handles()
 {
     static cache c;
     return c;
+}
+
+// Different each time Excel starts (and for each add-in).
+const std::string& session()
+{
+    static const std::string word = []
+    {
+        std::random_device seed;
+        uint64_t           x = (static_cast<uint64_t>(seed()) << 32) ^ seed() ^
+                     static_cast<uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
+        std::string text;
+        for (int i = 0; i < 6; ++i, x /= 36) { text += "0123456789abcdefghijklmnopqrstuvwxyz"[x % 36]; }
+        return text;
+    }();
+    return word;
 }
 
 // The cell whose formula this thread is calculating; set once per call, when first needed.
@@ -244,14 +263,16 @@ std::string keep(xsigma_object* object)
     const std::lock_guard<std::mutex> lock(c.guard);
     if (first && !current_cell->empty())
     {
-        for (const auto& id : c.by_cell[*current_cell])
+        auto& ids = c.by_cell[*current_cell];
+        c.replaced.insert(c.replaced.end(), ids.begin(), ids.end());
+        ids.clear();
+        for (; c.replaced.size() > MAX_REPLACED; c.replaced.pop_front())
         {
-            old.push_back(std::move(c.objects[id]));
-            c.objects.erase(id);
+            old.push_back(std::move(c.objects[c.replaced.front()]));
+            c.objects.erase(c.replaced.front());
         }
-        c.by_cell[*current_cell].clear();
     }
-    std::string id = kind + ":" + std::to_string(c.next++);
+    std::string id = kind + ":" + session() + "-" + std::to_string(c.next++);
     c.objects.emplace(id, std::move(owned));
     if (!current_cell->empty()) { c.by_cell[*current_cell].push_back(id); }
     return id;
@@ -263,9 +284,11 @@ std::shared_ptr<xsigma_object> find(const cell& at)
     cache&                            c  = handles();
     const std::lock_guard<std::mutex> lock(c.guard);
     const auto                        found = c.objects.find(id);
-    xsigma_capi::require(found != c.objects.end(),
-        ("there is no object called \"" + id + "\"; calculate the cell that makes it again").c_str());
-    return found->second;
+    if (found != c.objects.end()) { return found->second; }
+    const bool ours = id.find(":" + session() + "-") != std::string::npos;
+    throw std::invalid_argument("there is no object called \"" + id + "\"" +
+        (ours || id.find(':') == std::string::npos ? "" : " in this session of Excel") +
+        "; calculate the cell that makes it again" + (ours ? "" : " (Ctrl+Alt+F9 does it for all)"));
 }
 
 //---------------------------------------------------------------------- arguments
@@ -369,6 +392,38 @@ int count(std::initializer_list<const cell*> arguments, std::initializer_list<in
         if (n >= given) { return n; }
     }
     return given;  // not reached: the largest allowed number is the number of arguments
+}
+
+fields::fields(std::initializer_list<const cell*> pairs, std::vector<const char*> names)
+{
+    for (const auto* at = pairs.begin(); at != pairs.end(); at += 2)
+    {
+        const cell* value = at[1];
+        if (unset(at[0]) && unset(value)) { continue; }
+        const std::string name = unset(at[0]) ? "" : to_text(*at[0]);
+        std::string       known;
+        const char*       found = nullptr;
+        for (const char* n : names)
+        {
+            if (same_word(name, n)) { found = n; }
+            known += (known.empty() ? "" : ", ") + std::string(n);
+        }
+        if (found == nullptr)
+        {
+            throw std::invalid_argument("there is no field \"" + name +
+                "\"; give the name of a field before each value: " + known);
+        }
+        if (!given_.emplace(found, value).second)
+        {
+            throw std::invalid_argument(std::string(found) + " is given twice");
+        }
+    }
+}
+
+const cell* fields::value(const char* name) const
+{
+    const auto found = given_.find(name);
+    return found == given_.end() || unset(found->second) ? nullptr : found->second;
 }
 
 cell* finish(const char* name, const std::function<table()>& body)
@@ -495,6 +550,7 @@ XSIGMA_XLL_EXPORT cell* xsigma_xll_handles()
         const std::lock_guard<std::mutex> lock(c.guard);
         std::map<std::string, std::string> cells;
         for (const auto& [at, ids] : c.by_cell) { for (const auto& id : ids) { cells[id] = at; } }
+        for (const auto& id : c.replaced) { cells[id] = "(replaced)"; }
         xsigma_xll::table out;
         for (const auto& [id, object] : c.objects) { out.rows.push_back({id, std::string(object->type), cells[id]}); }
         return out;

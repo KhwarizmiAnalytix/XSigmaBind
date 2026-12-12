@@ -222,15 +222,18 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_5(const xsigma_xll::cell* a0, const
         {
         case 0:
         {
-            return xsigma_xll::result(std::make_shared<demo::circle>());
+            auto made = std::make_shared<demo::circle>();
+            return xsigma_xll::result(made);
         }
         case 1:
         {
-            return xsigma_xll::result(std::make_shared<demo::circle>(xsigma_xll::argument<double>(a0, "radius")));
+            auto made = std::make_shared<demo::circle>(xsigma_xll::argument<double>(a0, "radius"));
+            return xsigma_xll::result(made);
         }
         default:
         {
-            return xsigma_xll::result(std::make_shared<demo::circle>(xsigma_xll::argument<double>(a0, "radius"), xsigma_xll::argument<demo::color_enum>(a1, "c")));
+            auto made = std::make_shared<demo::circle>(xsigma_xll::argument<double>(a0, "radius"), xsigma_xll::argument<demo::color_enum>(a1, "c"));
+            return xsigma_xll::result(made);
         }
         }
     });
@@ -320,7 +323,8 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_13()
 {
     return xsigma_xll::finish("DEMO.EXCHANGE_CALENDAR.NEW", [&]() -> xsigma_xll::table
     {
-        return xsigma_xll::result(std::make_shared<demo::exchange_calendar>());
+        auto made = std::make_shared<demo::exchange_calendar>();
+        return xsigma_xll::result(made);
     });
 }
 
@@ -373,11 +377,13 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_18(const xsigma_xll::cell* a0, cons
         {
         case 0:
         {
-            return xsigma_xll::result(std::make_shared<demo::point>());
+            auto made = std::make_shared<demo::point>();
+            return xsigma_xll::result(made);
         }
         default:
         {
-            return xsigma_xll::result(std::make_shared<demo::point>(xsigma_xll::argument<double>(a0, "x"), xsigma_xll::argument<double>(a1, "y")));
+            auto made = std::make_shared<demo::point>(xsigma_xll::argument<double>(a0, "x"), xsigma_xll::argument<double>(a1, "y"));
+            return xsigma_xll::result(made);
         }
         }
     });
@@ -458,7 +464,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_26(const xsigma_xll::cell* object)
     return xsigma_xll::finish("DEMO.POINT.X", [&]() -> xsigma_xll::table
     {
         const auto self = xsigma_xll::self(object);
-        return xsigma_xll::result<double>(xsigma_capi::get<demo::point>(self.get()).x_);
+        return xsigma_xll::result<double>(xsigma_capi::get<const demo::point>(self.get()).x_);
     });
 }
 
@@ -468,18 +474,19 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_27(const xsigma_xll::cell* object)
     return xsigma_xll::finish("DEMO.POINT.Y", [&]() -> xsigma_xll::table
     {
         const auto self = xsigma_xll::self(object);
-        return xsigma_xll::result<double>(xsigma_capi::get<demo::point>(self.get()).y_);
+        return xsigma_xll::result<double>(xsigma_capi::get<const demo::point>(self.get()).y_);
     });
 }
 
 // DEMO.POINT.MAKE
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_28(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_28(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1, const xsigma_xll::cell* a2, const xsigma_xll::cell* a3)
 {
     return xsigma_xll::finish("DEMO.POINT.MAKE", [&]() -> xsigma_xll::table
     {
+        const xsigma_xll::fields given({a0, a1, a2, a3}, {"x", "y"});
         auto made = std::make_shared<demo::point>();
-        if (!xsigma_xll::unset(a0)) { made->x_ = xsigma_xll::argument<double>(a0, "x"); }
-        if (!xsigma_xll::unset(a1)) { made->y_ = xsigma_xll::argument<double>(a1, "y"); }
+        if (const auto* v = given.value("x")) { made->x_ = xsigma_xll::argument<double>(v, "x"); }
+        if (const auto* v = given.value("y")) { made->y_ = xsigma_xll::argument<double>(v, "y"); }
         return xsigma_xll::result(made);
     });
 }
@@ -558,15 +565,18 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_36(const xsigma_xll::cell* a0, cons
         {
         case 0:
         {
-            return xsigma_xll::result(std::make_shared<demo::vector_d>());
+            auto made = std::make_shared<demo::vector_d>();
+            return xsigma_xll::result(made);
         }
         case 1:
         {
-            return xsigma_xll::result(std::make_shared<demo::vector_d>(xsigma_xll::argument<std::size_t>(a0, "n")));
+            auto made = std::make_shared<demo::vector_d>(xsigma_xll::argument<std::size_t>(a0, "n"));
+            return xsigma_xll::result(made);
         }
         default:
         {
-            return xsigma_xll::result(std::make_shared<demo::vector_d>(xsigma_xll::argument<std::size_t>(a0, "n"), xsigma_xll::argument<double>(a1, "value")));
+            auto made = std::make_shared<demo::vector_d>(xsigma_xll::argument<std::size_t>(a0, "n"), xsigma_xll::argument<double>(a1, "value"));
+            return xsigma_xll::result(made);
         }
         }
     });
@@ -683,7 +693,7 @@ const std::vector<function_info>& functions()
         {"demo_xll_25", "DEMO.POINT.ORIGIN", "", false, false, {}},
         {"demo_xll_26", "DEMO.POINT.X", "", false, false, {{"point", "Object made by another cell: point."}}},
         {"demo_xll_27", "DEMO.POINT.Y", "", false, false, {{"point", "Object made by another cell: point."}}},
-        {"demo_xll_28", "DEMO.POINT.MAKE", "New object: point with these values; the others keep their default.", false, false, {{"x", "(optional)"}, {"y", "(optional)"}}},
+        {"demo_xll_28", "DEMO.POINT.MAKE", "New object: point with these values; the others keep their default.", false, false, {{"field1", "(optional) Name of a field: x, y."}, {"value1", "(optional) Its value."}, {"field2", "(optional) Name of a field: x, y."}, {"value2", "(optional) Its value."}}},
         {"demo_xll_29", "DEMO.SHAPE_REGISTRY.REGISTER_SHAPE", "", false, false, {{"key", "key"}, {"value", "value"}}},
         {"demo_xll_30", "DEMO.SHAPE_REGISTRY.UNREGISTER_SHAPE", "", false, false, {{"key", "key"}}},
         {"demo_xll_31", "DEMO.SHAPE_REGISTRY.IS_REGISTERED", "", false, false, {{"key", "key"}}},

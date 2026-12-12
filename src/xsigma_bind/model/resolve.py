@@ -17,6 +17,7 @@ import copy
 from xsigma_bind.model import naming
 from xsigma_bind.model.api import Class, Function, Module, TypeIndex, TypeRef
 from xsigma_bind.model.io import canonical_order
+from xsigma_bind.model.lowering import fixed_field, signature
 
 
 def _type_token(t: TypeRef) -> str:
@@ -61,34 +62,49 @@ def _name_enums(module: Module) -> None:
 
 
 def _copy_inherited(cls: Class, support: dict[str, Class], index: TypeIndex,
-                    seen: set[str]) -> list[str]:
-    """Effective exposed bases of ``cls``; copies members of unexposed bases into it."""
-    effective: list[str] = []
-    own = {m.name for m in cls.methods} | set(cls.using_names)
+                    done: set[str]) -> None:
+    """Find the effective exposed bases of ``cls``, and copy the members of its unexposed bases
+    into it, as C++ name lookup would find them: a name declared in the class hides the same
+    name in every base. A virtual method that is hidden, or whose base is not public, is only
+    kept for the classes that forward virtual calls to scripts."""
+    if cls.qualname in done:
+        return
+    done.add(cls.qualname)
+    hidden_names = {m.name for m in cls.methods} | set(cls.using_names) \
+        | {f.name for f in cls.fields}
+    found: set[str] = set()
     for base in cls.bases:
-        if base.access != "public":
-            continue
-        if base.name in index.classes:
+        public = base.access == "public"
+        source = index.classes.get(base.name)
+        if source is not None:
             base.exposed = True
-            effective.append(base.name)
-            continue
-        hidden = support.get(base.name)
-        if hidden is None or base.name in seen:
-            continue
-        seen.add(base.name)
-        for m in hidden.methods:
-            if m.name in own or m.override_only:
+            if public:
+                cls.effective_bases.append(base.name)
+                continue
+        else:
+            source = support.get(base.name)
+            if source is None:
+                continue
+            _copy_inherited(source, support, index, done)
+            if public:
+                cls.effective_bases += [
+                    b for b in source.effective_bases if b not in cls.effective_bases]
+        own = {signature(m) for m in cls.methods}
+        for m in source.methods:
+            visible = public and not m.override_only and m.name not in hidden_names
+            if signature(m) in own or not (visible or m.virtual):
                 continue
             cm = copy.deepcopy(m)
-            cm.inherited_from = cm.inherited_from or hidden.qualname
+            cm.inherited_from = cm.inherited_from or source.qualname
+            cm.override_only = not visible
             cls.methods.append(cm)
-            own.add(m.name)
-        for f in hidden.fields:
-            if all(f.name != g.name for g in cls.fields):
+            found.add(m.name)
+        for f in source.fields:
+            if public and f.name not in hidden_names and all(f.name != g.name for g in cls.fields):
                 cls.fields.append(copy.deepcopy(f))
-        cls.polymorphic = cls.polymorphic or hidden.polymorphic
-        effective += _copy_inherited(hidden, support, index, seen)
-    return effective
+                found.add(f.name)
+        cls.polymorphic = cls.polymorphic or source.polymorphic
+        hidden_names |= found
 
 
 def resolve(module: Module, support: dict[str, Class] | None = None,
@@ -98,8 +114,9 @@ def resolve(module: Module, support: dict[str, Class] | None = None,
     _name_enums(module)
     index = TypeIndex(module, imported or [])
 
+    done: set[str] = set()
     for cls in module.classes:
-        cls.effective_bases = _copy_inherited(cls, support, index, set())
+        _copy_inherited(cls, support, index, done)
 
     def ancestors(name: str, stack: tuple[str, ...] = ()) -> list[str]:
         cls = index.classes.get(name)
@@ -122,6 +139,9 @@ def resolve(module: Module, support: dict[str, Class] | None = None,
                 cls.polymorphic = True
     for cls in module.classes:
         cls.in_hierarchy = bool(cls.ancestors) or cls.qualname in derived_of
+
+        for f in cls.fields:
+            f.readonly = f.readonly or fixed_field(f.type, index)
 
     for cls in module.classes:
         _assign_suffixes(cls.constructors)

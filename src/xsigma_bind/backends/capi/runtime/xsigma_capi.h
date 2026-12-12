@@ -35,15 +35,17 @@ extern "C" {
 #endif
 
 /* Changes whenever this file or the packing does; see <module>_capi_version(). */
-#define XSIGMA_CAPI_VERSION 1
+#define XSIGMA_CAPI_VERSION 2
 
 enum
 {
     XSIGMA_OK               = 0,
-    XSIGMA_INVALID_ARGUMENT = 1, /* std::invalid_argument, domain_error, length_error */
+    XSIGMA_INVALID_ARGUMENT = 1, /* std::invalid_argument, domain_error, length_error, range_error */
     XSIGMA_OUT_OF_RANGE     = 2, /* std::out_of_range */
     XSIGMA_ERROR            = 3, /* any other exception */
-    XSIGMA_CALLBACK_FAILED  = 4  /* a callback returned an error */
+    XSIGMA_CALLBACK_FAILED  = 4, /* a callback returned an error */
+    XSIGMA_OVERFLOW         = 5, /* std::overflow_error */
+    XSIGMA_OUT_OF_MEMORY    = 6  /* std::bad_alloc */
 };
 
 /* A shared C++ object. Release each one exactly once. */

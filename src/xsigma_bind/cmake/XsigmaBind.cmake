@@ -18,9 +18,13 @@
 #     [EXTENSIONS_DIR <dir>]                # default: bindings/extensions if it exists
 #     [TEMPLATES_DIR  <dir>]                # default: bindings/templates if it exists
 #     [OUTPUT_DIR   <dir>]                  # default: ${CMAKE_CURRENT_BINARY_DIR}/xsigma_bind
-#     [INSTALL])                            # install the package (component: the language).
-#                                           # Static libraries only: the module must not
-#                                           # need a library that is not in the package.
+#     [INSTALL])                            # install the package (component: the language)
+#
+# A static library is linked into each module, so every package has its own copy of the library's
+# global state. When <target> is a SHARED library, the package of <target> ships it (with the
+# shared libraries of this build that it links to), and the packages that import this one load
+# that same copy: link them to a shared build of <target> too, under the same target name.
+# Excel add-ins need a static library.
 #
 # Generation is a custom command that depends on the public headers, the extension
 # files and the generator itself; everything goes to the build tree. For Python the
@@ -86,6 +90,137 @@ print(p.as_posix() if p and p.is_file() else '')" "${package}"
                         "of that name ships an api.json (looked with ${Python3_EXECUTABLE})")
   endif()
   set(${out_var} "${_path}" PARENT_SCOPE)
+endfunction()
+
+# The shared libraries that api.json files say other packages ship: a list of <name>=<package>.
+function(_xsigma_bind_shipped out_var)
+  set(_all)
+  foreach(_json IN LISTS ARGN)
+    # A model of this build may not have been written yet.
+    get_property(_here GLOBAL PROPERTY "_XSIGMA_BIND_SHIPPED_${_json}" SET)
+    if(_here)
+      get_property(_found GLOBAL PROPERTY "_XSIGMA_BIND_SHIPPED_${_json}")
+      list(APPEND _all ${_found})
+    elseif(EXISTS "${_json}")
+      file(READ "${_json}" _text)
+      string(JSON _count ERROR_VARIABLE _none LENGTH "${_text}" libraries)
+      if(NOT _none AND _count GREATER 0)
+        math(EXPR _last "${_count} - 1")
+        foreach(_i RANGE ${_last})
+          string(JSON _name MEMBER "${_text}" libraries ${_i})
+          string(JSON _package GET "${_text}" libraries "${_name}")
+          list(APPEND _all "${_name}=${_package}")
+        endforeach()
+      endif()
+    endif()
+  endforeach()
+  list(REMOVE_DUPLICATES _all)
+  set(${out_var} "${_all}" PARENT_SCOPE)
+endfunction()
+
+# Adds the library targets that <target> links to, and itself, to the global property <found>,
+# dependencies first.
+function(_xsigma_bind_walk target found)
+  if(target MATCHES "^\\$<(LINK_ONLY|BUILD_INTERFACE|BUILD_LOCAL_INTERFACE):(.+)>$")
+    set(target "${CMAKE_MATCH_2}")
+  endif()
+  if(NOT TARGET "${target}")
+    return()
+  endif()
+  get_target_property(_alias ${target} ALIASED_TARGET)
+  if(_alias)
+    set(target ${_alias})
+  endif()
+  get_property(_seen GLOBAL PROPERTY ${found}_SEEN)
+  if(target IN_LIST _seen)
+    return()
+  endif()
+  set_property(GLOBAL APPEND PROPERTY ${found}_SEEN ${target})
+  get_target_property(_links ${target} INTERFACE_LINK_LIBRARIES)
+  get_target_property(_kind ${target} TYPE)
+  get_target_property(_is_imported ${target} IMPORTED)
+  if(NOT _kind STREQUAL "INTERFACE_LIBRARY" AND NOT _is_imported)
+    get_target_property(_private ${target} LINK_LIBRARIES)
+    list(APPEND _links ${_private})
+  endif()
+  foreach(_link IN LISTS _links)
+    _xsigma_bind_walk("${_link}" ${found})
+  endforeach()
+  set_property(GLOBAL APPEND PROPERTY ${found} ${target})
+endfunction()
+
+# Sorts the shared libraries that <target> needs: _own, which its package ships, and _others, a
+# list of <name>=<package>, which packages it imports ship.
+function(_xsigma_bind_libraries target)
+  _xsigma_bind_shipped(_others ${ARGN})
+  set_property(GLOBAL PROPERTY _XSIGMA_BIND_WALK)
+  set_property(GLOBAL PROPERTY _XSIGMA_BIND_WALK_SEEN)
+  _xsigma_bind_walk(${target} _XSIGMA_BIND_WALK)
+  get_property(_found GLOBAL PROPERTY _XSIGMA_BIND_WALK)
+  set(_own)
+  foreach(_lib IN LISTS _found)
+    string(REGEX REPLACE "^.*::" "" _name "${_lib}")
+    get_target_property(_kind ${_lib} TYPE)
+    get_target_property(_is_imported ${_lib} IMPORTED)
+    set(_package "${_others}")
+    list(FILTER _package INCLUDE REGEX "^${_name}=")
+    string(REGEX REPLACE "^.*=" "" _package "${_package}")
+    if(_package AND _kind STREQUAL "STATIC_LIBRARY")
+      message(WARNING "xsigma_add_bindings(${target}): ${_lib} is static here, but the package "
+                      "${_package} ships it as a shared library. Their global state will not be "
+                      "shared; build ${_lib} as a shared library here too")
+    elseif(_kind STREQUAL "SHARED_LIBRARY" AND NOT _package)
+      if(_is_imported)
+        if(XSB_INSTALL)
+          message("  Not in the package  : ${_lib}, a shared library from elsewhere")
+        endif()
+      else()
+        list(APPEND _own ${_lib})
+      endif()
+    endif()
+  endforeach()
+  set(_own "${_own}" PARENT_SCOPE)
+  set(_others "${_others}" PARENT_SCOPE)
+endfunction()
+
+# Makes ${_own} and the module <module> find each other, and the libraries in ${_others}, when
+# they are moved together. <root>: path from the module to the directory of the packages, or
+# empty when all packages share one directory.
+function(_xsigma_bind_rpath module root)
+  if(WIN32)
+    return()  # the directory of the module is searched, then the libraries already loaded
+  endif()
+  set(_origin "$ORIGIN")
+  if(APPLE)
+    set(_origin "@loader_path")
+  endif()
+  set(_paths "${_origin}")
+  if(root)
+    foreach(_other IN LISTS _others)
+      string(REGEX REPLACE "^.*=" "" _path "${_other}")
+      string(REPLACE "." "/" _path "${_path}")
+      list(APPEND _paths "${_origin}/${root}/${_path}")
+    endforeach()
+    list(REMOVE_DUPLICATES _paths)
+  endif()
+  if(_own OR _others)
+    set_property(TARGET ${module} ${_own} APPEND PROPERTY INSTALL_RPATH "${_paths}")
+    # The jar is made from files of the build tree.
+    set_property(TARGET ${module} ${_own} APPEND PROPERTY BUILD_RPATH "${_origin}")
+  endif()
+endfunction()
+
+# Windows has no rpath: puts ${_own} next to <module> in the build tree.
+function(_xsigma_bind_copy_dlls module)
+  if(WIN32 AND _own)
+    set(_files)
+    foreach(_lib IN LISTS _own)
+      list(APPEND _files "$<TARGET_FILE:${_lib}>")
+    endforeach()
+    add_custom_command(TARGET ${module} POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_files} "$<TARGET_FILE_DIR:${module}>"
+      VERBATIM)
+  endif()
 endfunction()
 
 function(xsigma_add_bindings target)
@@ -171,6 +306,15 @@ function(xsigma_add_bindings target)
     list(APPEND _import_args --import "${_imp}")
   endforeach()
 
+  _xsigma_bind_libraries(${target} ${_imports})
+  set(_library_args)
+  set(_shipped "${_others}")
+  foreach(_lib IN LISTS _own)
+    list(APPEND _library_args "--library=${_lib}")
+    list(APPEND _shipped "${_lib}=${XSB_PACKAGE}")
+  endforeach()
+  set_property(GLOBAL PROPERTY "_XSIGMA_BIND_SHIPPED_${XSB_OUTPUT_DIR}/api.json" "${_shipped}")
+
   # Same include paths and defines as the real build, for every generator (Ninja,
   # Makefiles, Xcode, Visual Studio). Transitive usage requirements are included.
   set(_flags "${XSB_OUTPUT_DIR}/flags-$<CONFIG>.rsp")
@@ -200,7 +344,7 @@ function(xsigma_add_bindings target)
             "--namespace=${XSB_NAMESPACE}" "--package=${XSB_PACKAGE}"
             "--excel-prefix=${XSB_EXCEL_PREFIX}" "--version=${XSB_VERSION}"
             ${_include_args} ${_header_args} "--flags-file=${_flags}"
-            "--std=c++${_std}" ${_import_args} "--languages=${_langs_csv}"
+            "--std=c++${_std}" ${_import_args} ${_library_args} "--languages=${_langs_csv}"
             "--out=${_api_json}"
     DEPENDS ${_headers} ${_generator_sources} ${_imports} "${_flags}"
     COMMENT "XsigmaBind: parsing ${XSB_MODULE} headers"
@@ -287,13 +431,6 @@ macro(_xsigma_bind_generate _language _out)
     VERBATIM COMMAND_EXPAND_LISTS)
 endmacro()
 
-macro(_xsigma_bind_check_install)
-  if(_type STREQUAL "SHARED_LIBRARY")
-    message(FATAL_ERROR "xsigma_add_bindings(${target}): INSTALL needs a static ${target}; "
-                        "configure with BUILD_SHARED_LIBS=OFF")
-  endif()
-endmacro()
-
 # C ABI: one shared library ${target}_capi and its C headers.
 macro(_xsigma_bind_capi target)
   set(_capi_out "${XSB_OUTPUT_DIR}/c")
@@ -310,8 +447,13 @@ macro(_xsigma_bind_capi target)
     PRIVATE "${_capi_out}/cpp" ${XSB_INCLUDE_DIR}
     PUBLIC "$<BUILD_INTERFACE:${_capi_out}/include>")
   target_link_libraries(${target}_capi PRIVATE ${target})
+  _xsigma_bind_rpath(${target}_capi "")
+  _xsigma_bind_copy_dlls(${target}_capi)
   if(XSB_INSTALL)
-    _xsigma_bind_check_install()
+    if(_own)
+      install(TARGETS ${_own} COMPONENT capi
+              LIBRARY DESTINATION lib NAMELINK_SKIP RUNTIME DESTINATION bin)
+    endif()
     install(TARGETS ${target}_capi COMPONENT capi
             LIBRARY DESTINATION lib RUNTIME DESTINATION bin ARCHIVE DESTINATION lib)
     install(DIRECTORY "${_capi_out}/include/" DESTINATION include COMPONENT capi)
@@ -355,17 +497,32 @@ macro(_xsigma_bind_java target)
   set(_jar "${_java_dir}/${_module_id}.jar")
   file(WRITE "${XSB_OUTPUT_DIR}/manifest.txt"
        "Enable-Native-Access: ALL-UNNAMED\nImplementation-Version: ${XSB_VERSION}\n")
+  # The shared libraries the C ABI library needs, in the order to load them.
+  set(_native "$<TARGET_FILE:${target}_capi>")
+  set(_names)
+  foreach(_lib IN LISTS _own)
+    if(WIN32)
+      list(APPEND _native "$<TARGET_FILE:${_lib}>")
+      string(APPEND _names "$<TARGET_FILE_NAME:${_lib}>\n")
+    else()  # under the name that the dynamic linker looks for
+      list(APPEND _native "$<TARGET_SONAME_FILE:${_lib}>")
+      string(APPEND _names "$<TARGET_SONAME_FILE_NAME:${_lib}>\n")
+    endif()
+  endforeach()
+  set(_list "${XSB_OUTPUT_DIR}/native-$<CONFIG>/${_module_id}_capi.libraries")
+  file(GENERATE OUTPUT "${_list}" CONTENT "${_names}")
+  list(APPEND _native "${_list}")
   add_custom_command(
     OUTPUT "${_jar}"
     COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_classes}"
     COMMAND "${Java_JAVAC_EXECUTABLE}" ${_java_args} -encoding UTF-8 -Xlint:-options,-preview
             ${_classpath} -d "${_classes}" @sources.txt ${_java_extensions}
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${_classes}/native/${_platform}-${_arch}"
-    COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:${target}_capi>"
+    COMMAND "${CMAKE_COMMAND}" -E copy ${_native}
             "${_classes}/native/${_platform}-${_arch}/"
     COMMAND "${Java_JAR_EXECUTABLE}" --create --file "${_jar}"
             --manifest "${XSB_OUTPUT_DIR}/manifest.txt" -C "${_classes}" .
-    DEPENDS ${_outputs} ${_java_extensions} ${XSB_IMPORT_JARS} ${target}_capi
+    DEPENDS ${_outputs} ${_java_extensions} ${XSB_IMPORT_JARS} ${target}_capi ${_own}
     WORKING_DIRECTORY "${_java_out}"
     COMMENT "XsigmaBind: building the Java archive of ${XSB_MODULE}"
     VERBATIM COMMAND_EXPAND_LISTS)
@@ -390,6 +547,8 @@ macro(_xsigma_bind_excel target)
     PREFIX ""
     SUFFIX ".xll"
     LIBRARY_OUTPUT_DIRECTORY "$<1:${_excel_dir}>"
+    # Windows writes <name>.lib next to the target: not where a static library of that name is.
+    ARCHIVE_OUTPUT_DIRECTORY "$<1:${_excel_dir}>"
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON)
   target_compile_features(${target}_excel PRIVATE cxx_std_${_std})
@@ -397,7 +556,11 @@ macro(_xsigma_bind_excel target)
   target_include_directories(${target}_excel PRIVATE "${_excel_out}/cpp" ${XSB_INCLUDE_DIR})
   target_link_libraries(${target}_excel PRIVATE ${target})
   if(XSB_INSTALL)
-    _xsigma_bind_check_install()
+    if(_own OR _others)
+      message(FATAL_ERROR "xsigma_add_bindings(${target}): an Excel add-in is a single file, so "
+                          "it needs static libraries, but ${_own}${_others} is shared; configure "
+                          "a build for excel alone with BUILD_SHARED_LIBS=OFF")
+    endif()
     install(TARGETS ${target}_excel LIBRARY DESTINATION excel COMPONENT excel)
   endif()
 endmacro()
@@ -435,12 +598,18 @@ macro(_xsigma_bind_python target)
   target_compile_features(${target}_python PRIVATE cxx_std_${_std})
   target_include_directories(${target}_python PRIVATE "${_py_out}/cpp" ${XSB_INCLUDE_DIR})
   target_link_libraries(${target}_python PRIVATE ${target})
+  string(REGEX REPLACE "[^/]+" ".." _to_site "${_pkg_path}")
+  _xsigma_bind_rpath(${target}_python "${_to_site}")
+  _xsigma_bind_copy_dlls(${target}_python)
   # Copy the pure-Python package files next to the extension module.
   add_custom_command(TARGET ${target}_python POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_py_out}/python" "${_python_dir}"
     VERBATIM)
   if(XSB_INSTALL)
-    _xsigma_bind_check_install()
+    if(_own)
+      install(TARGETS ${_own} COMPONENT python
+              LIBRARY DESTINATION "${_pkg_path}" NAMELINK_SKIP RUNTIME DESTINATION "${_pkg_path}")
+    endif()
     install(TARGETS ${target}_python LIBRARY DESTINATION "${_pkg_path}" COMPONENT python)
     install(DIRECTORY "${_py_out}/python/${_pkg_path}/" DESTINATION "${_pkg_path}"
             COMPONENT python)

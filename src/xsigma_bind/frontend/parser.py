@@ -15,6 +15,8 @@ and only those the annotations select:
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,21 +29,24 @@ from xsigma_bind.diagnostics import BindError, DiagnosticSink
 from xsigma_bind.frontend import flags as flagmod
 from xsigma_bind.frontend import libclang
 from xsigma_bind.frontend.headers import annotated_headers, digest, discover_headers
+from xsigma_bind.frontend.probes import CLASS_KINDS, Members, Probes, place, targets_of
 from xsigma_bind.frontend.types import TypeMapper, qualname
 from xsigma_bind.model import api
 from xsigma_bind.model.docs import parse_comment
+from xsigma_bind.model.lowering import EXCEPTIONS, signature
 
 C = ci.CursorKind
 TK = ci.TokenKind
 ESK = ci.ExceptionSpecificationKind
 
-_CLASS_KINDS = (C.CLASS_DECL, C.STRUCT_DECL)
 _ACCESS = {
     ci.AccessSpecifier.PUBLIC: "public",
     ci.AccessSpecifier.PROTECTED: "protected",
     ci.AccessSpecifier.PRIVATE: "private",
 }
 _NOEXCEPT = (ESK.BASIC_NOEXCEPT, ESK.COMPUTED_NOEXCEPT, ESK.DYNAMIC_NONE)
+_PARSE_OPTIONS = (ci.TranslationUnit.PARSE_SKIP_FUNCTION_BODIES
+                  | ci.TranslationUnit.PARSE_PRECOMPILED_PREAMBLE)
 _UNARY_OK = {"-", "+", "~", "!"}
 
 
@@ -64,8 +69,8 @@ class ParseOptions:
 @dataclass
 class ParseResult:
     module: api.Module
-    #: Unexposed project classes reachable as public bases of exposed classes; their
-    #: public members are copied into the derived classes during resolution.
+    #: Unexposed project classes that exposed classes derive from; their public members (and
+    #: virtual methods) are copied into the derived classes during resolution.
     support: dict[str, api.Class]
     diagnostics: DiagnosticSink
 
@@ -89,6 +94,85 @@ def _join_tokens(tokens: list[str]) -> str:
     return out
 
 
+def _is_constrained(cursor: Any) -> bool:
+    for tok in cursor.get_tokens():
+        if tok.spelling == "requires":
+            return True
+        if tok.spelling in ("{", ";"):
+            break
+    return False
+
+
+def _in_template(cursor: Any) -> bool:
+    """Whether a declaration is inside a class template, so its name alone cannot reach it."""
+    parent = cursor.semantic_parent
+    while parent is not None and parent.kind != C.TRANSLATION_UNIT:
+        if parent.kind in (C.CLASS_TEMPLATE, C.CLASS_TEMPLATE_PARTIAL_SPECIALIZATION):
+            return True
+        parent = parent.semantic_parent
+    return False
+
+
+def _runs_code(cursor: Any) -> bool:
+    """Whether a default argument does more than name constants and build simple values."""
+    for c in cursor.walk_preorder():
+        if c.kind in (C.CXX_NEW_EXPR, C.LAMBDA_EXPR):
+            return True
+        ref = c.referenced if c.kind in (C.CALL_EXPR, C.DECL_REF_EXPR) else None
+        if ref is None:
+            continue
+        scope = qualname(ref.semantic_parent) if ref.semantic_parent is not None else ""
+        if c.kind == C.DECL_REF_EXPR:
+            if ref.kind == C.VAR_DECL and not ref.type.is_const_qualified():
+                return True
+        elif ref.kind == C.CONSTRUCTOR:
+            if not scope.startswith("std::") and not _annotations(ref.semantic_parent).value:
+                return True
+        elif ref.kind in (C.FUNCTION_DECL, C.CXX_METHOD) and scope != "std::numeric_limits":
+            return True
+    return False
+
+
+def _holds_unique(decl: Any, seen: set[str]) -> bool:
+    """Whether a class has a container of ``std::unique_ptr`` somewhere: the compiler claims
+    that such a class can be copied, then rejects the copy."""
+    key = decl.get_usr()
+    if key in seen or not decl.get_definition():
+        return False
+    seen.add(key)
+    for c in decl.get_definition().get_children():
+        if c.kind not in (C.FIELD_DECL, C.CXX_BASE_SPECIFIER):
+            continue
+        t = c.type.get_canonical()
+        inner = t.get_declaration()
+        if qualname(inner).startswith("std::"):
+            if "unique_ptr<" in t.spelling:
+                return True
+        elif t.kind == ci.TypeKind.RECORD and _holds_unique(inner, seen):
+            return True
+    return False
+
+
+def _exception_base(decl: Any) -> str:
+    """The nearest standard exception class that the bindings tell apart from the others."""
+    todo = [decl]
+    while todo:
+        cur = todo.pop(0)
+        name = qualname(cur)
+        if name in EXCEPTIONS:
+            return name
+        todo += [c.type.get_canonical().get_declaration() for c in cur.get_children()
+                 if c.kind == C.CXX_BASE_SPECIFIER]
+    return "std::exception"
+
+
+def _drop_hidden(cls: api.Class) -> None:
+    """A member declared in the class replaces the one a using declaration would bring in."""
+    for functions in (cls.methods, cls.constructors):
+        own = {signature(f) for f in functions if not f.introduced}
+        functions[:] = [f for f in functions if not f.introduced or signature(f) not in own]
+
+
 class _Parser:
     def __init__(self, opts: ParseOptions, sink: DiagnosticSink) -> None:
         self.opts = opts
@@ -97,7 +181,9 @@ class _Parser:
         self.file_cache: dict[str, str | None] = {}
         self.mapper = TypeMapper()
         self.tu: Any = None
-        self.local_class_cursors: dict[str, Any] = {}
+        self.probes = Probes(lambda c: self.rel(c) is not None)
+        #: Classes that others derive from, by the name the model gives them.
+        self.base_cursors: dict[str, Any] = {}
         self.seen_usr: set[str] = set()
         self.module = api.Module(
             name=opts.module, prefix=opts.prefix, namespace=opts.namespace,
@@ -140,7 +226,7 @@ class _Parser:
     def build_args(self) -> list[str]:
         info = libclang.configure(self.opts.libclang)
         args = ["-x", "c++", f"-std={self.opts.std}", f"-D{WRAP_DEFINE}",
-                "-Wno-unknown-attributes", "-Wno-pragma-once-outside-header"]
+                "-Wno-unknown-attributes", "-Wno-pragma-once-outside-header", "-ferror-limit=0"]
         args += list(self.opts.flags)
         args += [f"-I{r}" for r in self.roots]
         args += flagmod.platform_defaults(args)
@@ -148,16 +234,15 @@ class _Parser:
             args += ["-resource-dir", info.resource_dir]
         return args
 
-    def translation_unit(self, extra: str = "") -> Any:
+    def find_headers(self) -> list[Path]:
+        """The headers to parse. Every public header is recorded, parsed or not: backends write
+        one source per header, and build systems need that list before anything is parsed."""
         headers = self.opts.headers or discover_headers(self.roots)
         if not headers:
             self.sink.error("no headers to parse", hint="pass --headers or --include-dir")
             raise BindError(self.sink.errors)
-        # Every public header is recorded, parsed or not: backends write one source per
-        # header, and build systems need that list before anything is parsed.
         self.module.headers = sorted({self.rel_path(h) for h in headers})
-        if len(self.roots) == 1:
-            self.module.headers_digest = digest(self.roots[0], self.module.headers)
+        self.module.headers_digest = digest(self.roots, self.module.headers)
         if not self.opts.headers:
             headers = annotated_headers(headers, self.opts.prefix)
             if not headers:
@@ -166,13 +251,24 @@ class _Parser:
                     f"{self.opts.prefix}_EXPOSE",
                     hint="annotate the API (docs/annotations.md), or check --include-dir")
                 raise BindError(self.sink.errors)
-        source = "".join(f'#include "{h.as_posix()}"\n' for h in headers) + extra
-        args = self.build_args()
-        index = ci.Index.create()
-        tu = index.parse("xsigma_bind_all.cpp", args=args,
-                         unsaved_files=[("xsigma_bind_all.cpp", source)],
-                         options=ci.TranslationUnit.PARSE_SKIP_FUNCTION_BODIES)
-        errors = [d for d in tu.diagnostics if d.severity >= ci.Diagnostic.Error]
+        return headers
+
+    def translation_unit(self) -> Any:
+        """Parse the headers followed by the probes known so far."""
+        main = "xsigma_bind_all.cpp"
+        source = "".join(f'#include "{h.as_posix()}"\n' for h in self.headers)
+        files = [(main, source + self.probes.text), *self.without_final()]
+        if self.tu is None:
+            args = self.build_args()
+            self.tu = ci.Index.create().parse(main, args=args, unsaved_files=files,
+                                              options=_PARSE_OPTIONS)
+        else:
+            self.tu.reparse(files, options=_PARSE_OPTIONS)
+        # A probe may name something private or missing; what it was for is then reported as
+        # skipped, so only errors in the headers count.
+        errors = [d for d in self.tu.diagnostics if d.severity >= ci.Diagnostic.Error
+                  and not (d.location.file and d.location.file.name == main
+                           and d.location.line > len(self.headers))]
         if errors:
             for d in errors[:25]:
                 f = d.location.file.name if d.location.file else ""
@@ -183,9 +279,17 @@ class _Parser:
                 f"{len(errors)} error(s)",
                 hint=f"check the include paths/defines, or point {libclang.ENV_LIBCLANG} at a "
                      "libclang that matches the system C++ standard library",
-                related=(f"arguments: {' '.join(args)}",))
+                related=(f"arguments: {' '.join(self.build_args())}",))
             raise BindError(self.sink.errors)
-        return tu
+        return self.tu
+
+    def without_final(self) -> list[tuple[str, str]]:
+        """Copies of the headers whose class templates are ``final``, with that word blanked."""
+        texts: dict[str, bytearray] = {}
+        for name, offset in self.probes.finals.values():
+            text = texts.setdefault(name, bytearray(Path(name).read_bytes()))
+            text[offset:offset + len("final")] = b" " * len("final")
+        return [(name, text.decode("utf-8", "replace")) for name, text in sorted(texts.items())]
 
     def rel_path(self, header: Path) -> str:
         real = header.resolve()
@@ -197,92 +301,32 @@ class _Parser:
         return real.name
 
     def run(self) -> ParseResult:
+        self.headers = self.find_headers()
         tu = self.translation_unit()
-        self.tu = tu
-        # Annotated aliases of template specializations: libclang does not show the
-        # members of an instantiated specialization, so members are read from the
-        # template pattern. Their spelled types (``const T &``) are resolved by a
-        # second parse that declares one probe alias per type with the template
-        # arguments substituted (``using __xsb_probe_0_1 = const double &;``).
-        probes = self.plan_alias_probes(tu.cursor)
-        if probes:
-            tu = self.translation_unit("".join(probes))
-            self.tu = tu
+        while self.probes.plan(tu.cursor, self.exposed_classes(tu.cursor)):
+            tu = self.translation_unit()
         self.mapper = TypeMapper(self.alias_map(tu.cursor))
-        if probes:
-            self.collect_probes(tu.cursor)
         self.visit_scope(tu.cursor)
         support = self.support_classes()
         return ParseResult(self.module, support, self.sink)
 
-    # ------------------------------------------------------------------ aliases
-    def find_aliases(self, scope: Any) -> list[Any]:
-        out: list[Any] = []
+    def exposed_classes(self, scope: Any) -> Iterator[tuple[str, Any]]:
+        """Spelling and declaration of every class the module exposes."""
         for c in scope.get_children():
             if c.kind in (C.NAMESPACE, C.LINKAGE_SPEC):
-                if c.kind == C.NAMESPACE and self.rel(c) is None:
-                    continue
-                out += self.find_aliases(c)
-            elif c.kind in (C.TYPE_ALIAS_DECL, C.TYPEDEF_DECL) and self.rel(c) is not None:
-                if _annotations(c).expose:
-                    out.append(c)
-        return out
-
-    @staticmethod
-    def pattern_of(alias: Any) -> Any:
-        decl = alias.underlying_typedef_type.get_canonical().get_declaration()
-        pattern = ci.conf.lib.clang_getSpecializedCursorTemplate(decl)
-        return pattern if pattern is not None and pattern.kind == C.CLASS_TEMPLATE else None
-
-    @staticmethod
-    def _member_type_spellings(pattern: Any) -> list[str]:
-        out: list[str] = []
-        for c in pattern.get_children():
-            types: list[Any] = []
-            if c.kind in (C.CXX_METHOD, C.CONSTRUCTOR):
-                types = [c.result_type] if c.kind == C.CXX_METHOD else []
-                types += [a.type for a in c.get_arguments()]
-            elif c.kind in (C.FIELD_DECL, C.VAR_DECL):
-                types = [c.type]
-            for t in types:
-                if t.spelling not in out:
-                    out.append(t.spelling)
-        return out
-
-    def plan_alias_probes(self, scope: Any) -> list[str]:
-        import re
-
-        self.probe_plan: dict[str, tuple[str, str]] = {}  # probe name -> (alias, spelling)
-        out: list[str] = []
-        for k, alias in enumerate(self.find_aliases(scope)):
-            pattern = self.pattern_of(alias)
-            if pattern is None:
+                if c.kind == C.LINKAGE_SPEC or (self.rel(c) is not None and c.spelling != "std"):
+                    yield from self.exposed_classes(c)
+            elif self.rel(c) is None:
                 continue
-            names = [c.spelling for c in pattern.get_children()
-                     if c.kind == C.TEMPLATE_TYPE_PARAMETER]
-            canon = alias.underlying_typedef_type.get_canonical()
-            args = [TypeMapper().make(canon.get_template_argument_type(i)).cpp
-                    for i in range(canon.get_num_template_arguments())]
-            subst = dict(zip(names, args))
-            ns = qualname(pattern.semantic_parent)
-            for i, spelling in enumerate(self._member_type_spellings(pattern)):
-                text = re.sub(r"\b(" + "|".join(map(re.escape, subst)) + r")\b",
-                              lambda m: subst[m.group(1)], spelling) if subst else spelling
-                probe = f"__xsb_probe_{k}_{i}"
-                self.probe_plan[probe] = (qualname(alias), spelling)
-                decl = f"using {probe} = {text};"
-                out.append(f"namespace {ns} {{ {decl} }}\n" if ns else decl + "\n")
-        return out
+            elif c.kind in CLASS_KINDS and c.is_definition() and _annotations(c).expose:
+                yield "::" + qualname(c), c
+                yield from self.exposed_classes(c)
+            elif c.kind in (C.TYPE_ALIAS_DECL, C.TYPEDEF_DECL) and _annotations(c).expose:
+                decl = c.underlying_typedef_type.get_canonical().get_declaration()
+                if ci.conf.lib.clang_getSpecializedCursorTemplate(decl) is not None:
+                    yield "::" + qualname(c), decl
 
-    def collect_probes(self, scope: Any) -> None:
-        for c in scope.get_children():
-            if c.kind == C.NAMESPACE:
-                self.collect_probes(c)
-            elif c.kind == C.TYPE_ALIAS_DECL and c.spelling in self.probe_plan:
-                alias, spelling = self.probe_plan[c.spelling]
-                self.mapper.subst.setdefault(alias, {})[spelling] = \
-                    self.mapper.make(c.underlying_typedef_type)
-
+    # ------------------------------------------------------------------ aliases
     def alias_map(self, scope: Any) -> dict[str, str]:
         out: dict[str, str] = {}
         for c in scope.get_children():
@@ -290,9 +334,9 @@ class _Parser:
                 if c.kind == C.NAMESPACE and self.rel(c) is None:
                     continue
                 out.update(self.alias_map(c))
-            elif c.kind in (C.TYPE_ALIAS_DECL, C.TYPEDEF_DECL) and self.rel(c) is not None:
-                if _annotations(c).expose:
-                    out[c.underlying_typedef_type.get_canonical().spelling] = qualname(c)
+            elif c.kind in (C.TYPE_ALIAS_DECL, C.TYPEDEF_DECL) and self.rel(c) is not None \
+                    and _annotations(c).expose:
+                out[c.underlying_typedef_type.get_canonical().spelling] = qualname(c)
         return out
 
     # ------------------------------------------------------------------ walking
@@ -306,13 +350,12 @@ class _Parser:
                 continue
             if self.rel(c) is None:
                 continue
-            if kind in _CLASS_KINDS:
+            if kind in CLASS_KINDS:
                 if not c.is_definition():
                     ann = _annotations(c)
                     if ann.expose:
                         self.report(ann, c)
                     continue
-                self.local_class_cursors[qualname(c)] = c
                 ann = _annotations(c)
                 self.report(ann, c)
                 if ann.expose:
@@ -347,64 +390,66 @@ class _Parser:
                              f"{c.spelling}<double>;`")
 
     def add_alias(self, cursor: Any, ann: annot.Annotations) -> None:
-        pattern = self.pattern_of(cursor)
-        if pattern is None:
+        decl = cursor.underlying_typedef_type.get_canonical().get_declaration()
+        if ci.conf.lib.clang_getSpecializedCursorTemplate(decl) is None:
             loc = self.loc(cursor)
             self.sink.error(f"exposed alias '{qualname(cursor)}' must name a class template "
                             "specialization", loc.file, loc.line)
             return
-        self.mapper.active = self.mapper.subst.get(qualname(cursor), {})
-        try:
-            cls = self.build_class(pattern, ann, alias=cursor)
-        finally:
-            self.mapper.active = None
-        self.module.classes.append(cls)
+        self.module.classes.append(self.build_class(decl, ann, alias=cursor))
 
     def add_class(self, cursor: Any, ann: annot.Annotations) -> None:
-        cls = self.build_class(cursor, ann)
-        self.module.classes.append(cls)
+        self.module.classes.append(self.build_class(cursor, ann))
 
     # ------------------------------------------------------------------ classes
-    def build_class(self, cursor: Any, ann: annot.Annotations, alias: Any = None,
+    def build_class(self, decl: Any, ann: annot.Annotations, alias: Any = None,
                     exposed: bool = True) -> api.Class:
-        q = qualname(alias) if alias is not None else qualname(cursor)
-        name = alias.spelling if alias is not None else cursor.spelling
-        where = alias if alias is not None else cursor
+        outer = self.mapper.introduced
+        members = self.probes.members(decl)
+        self.mapper.introduced = {
+            c.spelling: d.underlying_typedef_type
+            for c in members.written.get_children() if c.kind == C.USING_DECLARATION
+            for d in (members.introduced.get(c.spelling, []) if members.template
+                      else targets_of(c)) if d.kind in (C.TYPEDEF_DECL, C.TYPE_ALIAS_DECL)}
+        try:
+            return self.read_class(decl, members, ann, alias, exposed)
+        finally:
+            self.mapper.introduced = outer
+
+    def read_class(self, decl: Any, members: Members, ann: annot.Annotations, alias: Any,
+                   exposed: bool) -> api.Class:
+        where = alias if alias is not None else decl
+        q = qualname(alias) if alias is not None else self.mapper.name(decl)
+        written = members.written
+        traits = members.traits
         cls = api.Class(
-            qualname=q, name=name, exposed_name=ann.name or name,
+            qualname=q, name=where.spelling, exposed_name=ann.name or where.spelling,
             header=self.rel(where) or "", extensible=ann.extensible,
-            abstract=bool(cursor.is_abstract_record()), only=ann.only,
+            abstract=bool(decl.is_abstract_record()), only=ann.only,
             alias_of=alias.underlying_typedef_type.get_canonical().spelling if alias is not None else None,
             doc=self.doc(where), location=self.loc(where))
         if ann.value:
             cls.kind, cls.value_kind = "value", ann.value
+        cls.final = members.final
         declared_ctor = False
-        copy_ok = True
-        for c in cursor.get_children():
+        bases = 0
+        for c in written.get_children():
             k = c.kind
             access = _ACCESS.get(c.access_specifier, "public")
             if k == C.CXX_FINAL_ATTR:
                 cls.final = True
             elif k == C.CXX_BASE_SPECIFIER:
-                base_decl = c.type.get_canonical().get_declaration()
-                cls.bases.append(api.Base(name=qualname(base_decl) or c.type.spelling,
-                                          access=access, virtual=_is_virtual_base(c)))
-                if _is_virtual_base(c):
-                    cls.polymorphic = True
+                self.add_base(cls, c, members.bases.get(bases), access)
+                bases += 1
             elif k == C.CONSTRUCTOR:
                 declared_ctor = True
-                if c.is_copy_constructor():
-                    if c.is_deleted_method() or access != "public":
-                        copy_ok = False
-                    continue
-                if c.is_move_constructor():
-                    continue
-                if c.is_deleted_method():
-                    continue
+                # Without parameters there is nothing to fill in.
+                real = c if not list(c.get_arguments()) else members.real(c)
                 if access == "public" or (access == "protected" and cls.extensible):
-                    fn = self.build_function(c, _annotations(c), "constructor", cls, access)
-                    if fn is not None:
-                        cls.constructors.append(fn)
+                    if real is None:
+                        self.skip(f"{q}::{cls.name}", self.why_missing(c), c)
+                    else:
+                        self.add_constructor(cls, real, c, access)
             elif k == C.DESTRUCTOR:
                 if c.is_virtual_method():
                     cls.has_virtual_destructor = True
@@ -412,13 +457,18 @@ class _Parser:
             elif k == C.CXX_METHOD:
                 if c.is_virtual_method():
                     cls.polymorphic = True
-                if c.is_deleted_method():
-                    continue
-                if access != "public" and not (c.is_virtual_method() and cls.extensible):
+                # Virtual methods are kept whatever their access: a class that derives from
+                # this one and can be extended by scripts must forward them.
+                if c.is_deleted_method() or (access != "public" and not c.is_virtual_method()):
                     continue
                 m_ann = _annotations(c)
                 self.report(m_ann, c)
-                fn = self.build_function(c, m_ann, "method", cls, access)
+                real = members.real(c)
+                if real is None or (members.template and _is_constrained(c)):
+                    if not m_ann.hide:
+                        self.skip(f"{q}::{c.spelling}", self.why_missing(c), c)
+                    continue
+                fn = self.build_function(real, m_ann, "method", cls, access, written=c)
                 if fn is not None:
                     cls.methods.append(fn)
             elif k == C.FUNCTION_TEMPLATE and access == "public":
@@ -428,31 +478,33 @@ class _Parser:
                 if not _annotations(c).hide:
                     self.skip(f"{q}::{c.spelling}", "conversion operator", c)
             elif k in (C.FIELD_DECL, C.VAR_DECL) and access == "public":
-                f_ann = _annotations(c)
-                self.report(f_ann, c)
-                if f_ann.hide:
-                    continue
-                t = self.mapper.make(c.type)
-                cls.fields.append(api.Field(
-                    name=c.spelling, exposed_name=f_ann.name or c.spelling, type=t,
-                    readonly=t.const or c.type.is_const_qualified(), static=k == C.VAR_DECL,
-                    only=f_ann.only, doc=self.doc(c), location=self.loc(c)))
+                real = members.real(c)
+                if real is None:
+                    self.skip(f"{q}::{c.spelling}", self.why_missing(c), c)
+                else:
+                    self.add_field(cls, real, c)
             elif k == C.ENUM_DECL and access == "public" and c.is_definition() and exposed:
                 e_ann = _annotations(c)
                 self.report(e_ann, c)
-                if not e_ann.hide:
+                if not e_ann.hide and c.spelling:
                     enum = self.build_enum(c, e_ann, q)
+                    for v in enum.values:
+                        v.value = members.enums.get(c.spelling, {}).get(v.name, v.value)
                     self.module.enums.append(enum)
                     cls.enums.append(enum.qualname)
-            elif k in _CLASS_KINDS and access == "public" and c.is_definition():
+            elif k in CLASS_KINDS and access == "public" and c.is_definition():
                 n_ann = _annotations(c)
                 self.report(n_ann, c)
-                self.local_class_cursors[qualname(c)] = c
-                if n_ann.expose and exposed:
+                if n_ann.expose and members.template:
+                    self.skip(f"{q}::{c.spelling}", "class nested in a template", c)
+                elif n_ann.expose and exposed:
                     self.add_class(c, n_ann)
             elif k == C.USING_DECLARATION:
                 cls.using_names.append(c.spelling)
-            elif k == C.FRIEND_DECL and exposed:
+                if access == "public":
+                    self.add_introduced(cls, c, members.introduced.get(c.spelling, [])
+                                        if members.template else targets_of(c))
+            elif k == C.FRIEND_DECL and exposed and not members.template:
                 for fc in c.get_children():
                     if fc.kind == C.FUNCTION_DECL:
                         f_ann = _annotations(fc)
@@ -462,33 +514,133 @@ class _Parser:
                             fn = self.build_function(fc, f_ann, "function", None)
                             if fn is not None:
                                 self.module.functions.append(fn)
-        if not declared_ctor and (not cls.abstract or cls.extensible):
-            cls.constructors.append(api.Function(
-                name=cls.name, exposed_name="__init__", kind="constructor",
-                location=cls.location))
-        cls.default_constructible = not cls.abstract and any(
-            c.access == "public" and all(p.default is not None or p.default_opaque
-                                         for p in c.params)
-            for c in cls.constructors)
-        cls.copyable = copy_ok
+        if members.template:
+            for c in members.constructors:
+                if place(c) not in members.instances:
+                    self.add_constructor(cls, c, c, _ACCESS.get(c.access_specifier, "public"),
+                                         introduced=True)
+        _drop_hidden(cls)
+        if not declared_ctor:
+            possible = members.derived_constructible if cls.abstract \
+                else traits.get("default_constructible")
+            if exposed and possible is False:
+                self.skip(f"{q}::{cls.name}", "implicitly deleted default constructor", where)
+            elif not cls.abstract or cls.extensible:
+                cls.constructors.insert(0, api.Function(
+                    name=cls.name, exposed_name="__init__", kind="constructor",
+                    location=cls.location))
+        cls.default_constructible = traits.get("default_constructible", False)
+        copyable = members.derived_copyable if cls.abstract else traits.get("copyable")
+        cls.copyable = copyable is not False and not _holds_unique(decl, set())
+        cls.assignable = traits.get("assignable", True) and cls.copyable
+        cls.polymorphic = cls.polymorphic or traits.get("polymorphic", False)
+        cls.has_virtual_destructor = cls.has_virtual_destructor \
+            or traits.get("virtual_destructor", False)
+        if exposed and members.exception:
+            cls.kind = "exception"
+            cls.exception_base = _exception_base(decl)
+        if exposed and not traits.get("destructible", True):
+            self.sink.error(f"{q} has no public destructor, so a script cannot own one",
+                            cls.location.file, cls.location.line,
+                            hint="make the destructor public, or remove EXPOSE")
         if ann.threadsafe:  # THREADSAFE on a class applies to all its members
             for fn in cls.all_functions():
                 fn.threadsafe = True
         return cls
+
+    def why_missing(self, cursor: Any) -> str:
+        return ("member of a template with a requires clause" if _is_constrained(cursor)
+                else "member of a template that the compiler could not instantiate")
+
+    def add_base(self, cls: api.Class, spec: Any, resolved: Any, access: str) -> None:
+        virtual = _is_virtual_base(spec)
+        cls.polymorphic = cls.polymorphic or virtual
+        t = resolved if resolved is not None else spec.type
+        decl = t.get_canonical().get_declaration()
+        if t.get_canonical().kind != ci.TypeKind.RECORD:
+            self.skip(cls.qualname, f"members of the base class {spec.type.spelling}, which the "
+                      "compiler could not resolve", spec)
+            name = spec.type.spelling
+        else:
+            name = self.mapper.name(decl) or t.spelling
+            definition = decl.get_definition()
+            if definition is not None and self.rel(definition) is not None:
+                self.base_cursors[name] = definition
+        cls.bases.append(api.Base(name=name, access=access, virtual=virtual))
+
+    def add_constructor(self, cls: api.Class, cursor: Any, written: Any, access: str,
+                        introduced: bool = False) -> None:
+        if cursor.is_copy_constructor() or cursor.is_move_constructor() \
+                or cursor.is_deleted_method():
+            return
+        if introduced and (cursor.is_default_constructor() or access == "private"
+                           or (access == "protected" and not cls.extensible)):
+            return
+        ann = _annotations(written)
+        self.report(ann, written)
+        fn = self.build_function(cursor, ann, "constructor", cls, access, written=written)
+        if fn is not None:
+            if introduced:
+                fn.introduced = True
+                fn.inherited_from = self.mapper.name(cursor.semantic_parent)
+            cls.constructors.append(fn)
+
+    def add_field(self, cls: api.Class, cursor: Any, written: Any,
+                  introduced: bool = False) -> None:
+        ann = _annotations(written)
+        self.report(ann, written)
+        if ann.hide or not cursor.spelling:
+            return
+        t = self.mapper.make(cursor.type)
+        cls.fields.append(api.Field(
+            name=cursor.spelling, exposed_name=ann.name or cursor.spelling, type=t,
+            readonly=t.const or cursor.type.is_const_qualified(),
+            static=cursor.kind == C.VAR_DECL,
+            no_pointer=cursor.kind == C.FIELD_DECL and (
+                introduced or cursor.is_bitfield() or t.ref in ("lvalue", "rvalue")),
+            only=ann.only, doc=self.doc(written), location=self.loc(written)))
+
+    def add_introduced(self, cls: api.Class, using: Any, targets: list[Any]) -> None:
+        """Members of a base that ``using Base::name`` makes members of ``cls``."""
+        display = f"{cls.qualname}::{using.spelling}"
+        for d in targets:
+            if d.kind == C.CONSTRUCTOR:
+                self.add_constructor(cls, d, d, _ACCESS.get(d.access_specifier, "public"),
+                                     introduced=True)
+            elif d.kind == C.CXX_METHOD:
+                if d.is_deleted_method():
+                    continue
+                ann = _annotations(d)
+                ann.threadsafe = ann.threadsafe or _annotations(d.semantic_parent).threadsafe
+                fn = self.build_function(d, ann, "method", cls, "public")
+                if fn is not None:
+                    fn.introduced = True
+                    fn.inherited_from = self.mapper.name(d.semantic_parent)
+                    cls.methods.append(fn)
+            elif d.kind in (C.FIELD_DECL, C.VAR_DECL):
+                self.add_field(cls, d, d, introduced=True)
+            elif d.kind == C.FUNCTION_TEMPLATE:
+                self.skip(display, "member template", using)
+            elif d.kind == C.ENUM_DECL:
+                self.skip(display, "type brought in by a using declaration", using)
 
     def build_enum(self, cursor: Any, ann: annot.Annotations, parent: str | None) -> api.Enum:
         values = [api.EnumValue(c.spelling, int(c.enum_value),
                                 parse_comment(c.raw_comment, c.brief_comment).brief)
                   for c in cursor.get_children() if c.kind == C.ENUM_CONSTANT_DECL]
         return api.Enum(
-            qualname=qualname(cursor), name=cursor.spelling, exposed_name=ann.name or "",
-            header=self.rel(cursor) or "", underlying=cursor.enum_type.get_canonical().spelling,
+            qualname=f"{parent}::{cursor.spelling}" if parent else qualname(cursor), name=cursor.spelling, exposed_name=ann.name or "",
+            header=self.rel(cursor) or "", underlying=self.mapper.make(cursor.enum_type).cpp,
             scoped=bool(cursor.is_scoped_enum()), values=values, parent=parent, only=ann.only,
             doc=self.doc(cursor), location=self.loc(cursor))
 
     # ------------------------------------------------------------------ functions
     def build_function(self, cursor: Any, ann: annot.Annotations, kind: str,
-                       cls: api.Class | None, access: str = "public") -> api.Function | None:
+                       cls: api.Class | None, access: str = "public",
+                       written: Any = None) -> api.Function | None:
+        """``cursor`` gives the types; ``written`` is the declaration in the header, which
+        differs for a member of a template."""
+        written = written if written is not None else cursor
         name = cursor.spelling
         owner = cls.qualname if cls else qualname(cursor.semantic_parent)
         display = f"{owner}::{name}" if owner else name
@@ -509,19 +661,25 @@ class _Parser:
                 kind = "static"
             elif name.startswith("operator"):
                 kind = "operator"
-        params = [self.build_param(a, i) for i, a in enumerate(cursor.get_arguments())]
+        params = [self.build_param(a, w, i) for i, (a, w) in enumerate(
+            zip(cursor.get_arguments(), written.get_arguments()))]
         returns = (api.TypeRef("void", "void") if kind == "constructor"
                    else self.mapper.make(cursor.result_type))
+        if kind == "constructor" and cls is not None:
+            name = cls.name  # an alias, or the class that inherits the constructor
         fn = api.Function(
             name=name, exposed_name=ann.name or ("__init__" if kind == "constructor" else name),
             kind=kind, params=params, returns=returns, access=access,
             const=bool(kind in ("method", "operator") and cursor.is_const_method()),
-            noexcept=cursor.exception_specification_kind in _NOEXCEPT,
+            ref_qualifier="&" if cursor.type.get_ref_qualifier() == ci.RefQualifierKind.LVALUE
+            else "",
+            # For a constructor the answer would depend on what clang has evaluated so far.
+            noexcept=kind != "constructor" and cursor.exception_specification_kind in _NOEXCEPT,
             virtual=virtual, pure=bool(virtual and cursor.is_pure_virtual_method()),
-            final=any(c.kind == C.CXX_FINAL_ATTR for c in cursor.get_children()),
+            final=any(c.kind == C.CXX_FINAL_ATTR for c in written.get_children()),
             override_only=bool(ann.hide or access != "public"),
             property=ann.property, threadsafe=ann.threadsafe, excel=ann.excel, only=ann.only,
-            doc=self.doc(cursor), location=self.loc(cursor))
+            doc=self.doc(written), location=self.loc(written))
         if kind == "function":
             scope = qualname(cursor.semantic_parent)
             fn.qualname = f"{scope}::{name}" if scope else name
@@ -532,10 +690,15 @@ class _Parser:
             return None
         return fn
 
-    def build_param(self, cursor: Any, index: int) -> api.Param:
+    def build_param(self, cursor: Any, written: Any, index: int) -> api.Param:
         t = self.mapper.make(cursor.type)
-        p = api.Param(name=cursor.spelling or f"arg{index}", type=t)
-        tokens = list(cursor.get_tokens())
+        ann = _annotations(written)
+        self.report(ann, written)
+        p = api.Param(name=written.spelling or f"arg{index}", type=t, nullable=ann.nullable,
+                      kept=ann.kept)
+        # From the name on: an annotation macro before the type would upset the token range.
+        extent = ci.SourceRange.from_locations(written.location, written.extent.end)
+        tokens = list(self.tu.get_tokens(extent=extent))
         depth = 0
         eq = -1
         for i, tok in enumerate(tokens):
@@ -544,14 +707,19 @@ class _Parser:
                 depth += 1
             elif s in ")]}":
                 depth -= 1
-            elif s == "=" and depth == 0:
+            elif s == "=" and depth <= 0:
                 eq = i
                 break
         if eq < 0:
             return p
         expr_tokens = tokens[eq + 1:]
         p.default_spelling = _join_tokens([t.spelling for t in expr_tokens])
-        rebuilt = self.qualify_expression(expr_tokens)
+        p.default_call = _runs_code(written)
+        if p.default_spelling in ("nullptr", "NULL", "0", "{}") \
+                or re.fullmatch(r"std::shared_ptr<.*>(\(\)|\{\}|\(nullptr\)|\{nullptr\})",
+                                p.default_spelling):
+            p.nullable = p.nullable or t.category == "shared_ptr" or t.ref == "pointer"
+        rebuilt = self.qualify_expression(expr_tokens, written)
         if rebuilt is None:
             p.default_opaque = True
             return p
@@ -560,19 +728,24 @@ class _Parser:
         p.default = rebuilt
         return p
 
-    def qualify_expression(self, tokens: list[Any]) -> str | None:
+    def qualify_expression(self, tokens: list[Any], param: Any) -> str | None:
         """Rewrite a default argument with fully qualified names, or None if it uses
         something that cannot be named from generated code (macros, private members)."""
+        named = {c.location.offset: c.referenced for c in param.walk_preorder() if c.kind in (
+            C.NAMESPACE_REF, C.TYPE_REF, C.TEMPLATE_REF, C.DECL_REF_EXPR)}
         out: list[str] = []
         prev = ""
         for tok in tokens:
             s = tok.spelling
             if tok.kind == TK.IDENTIFIER and prev not in ("::", ".", "->"):
-                cur = ci.Cursor.from_location(self.tu, tok.location)
-                ref = cur.referenced if cur is not None else None
+                ref = named.get(tok.location.offset)
+                if ref is None:
+                    cur = ci.Cursor.from_location(self.tu, tok.location)
+                    ref = cur.referenced if cur is not None else None
                 if ref is None or ref.kind == C.MACRO_DEFINITION:
                     return None
-                if ref.kind in (C.PARM_DECL, C.TEMPLATE_TYPE_PARAMETER):
+                if ref.kind in (C.PARM_DECL, C.TEMPLATE_TYPE_PARAMETER,
+                                C.TEMPLATE_NON_TYPE_PARAMETER) or _in_template(ref):
                     return None
                 if ref.access_specifier in (ci.AccessSpecifier.PRIVATE,
                                             ci.AccessSpecifier.PROTECTED):
@@ -590,18 +763,17 @@ class _Parser:
 
     # ------------------------------------------------------------------ support
     def support_classes(self) -> dict[str, api.Class]:
-        """Unexposed local classes used as public bases of exposed classes."""
+        """Unexposed local classes that exposed classes derive from."""
         exposed = {c.qualname for c in self.module.classes}
         out: dict[str, api.Class] = {}
-        todo = [b.name for c in self.module.classes for b in c.bases if b.access == "public"]
+        todo = [b.name for c in self.module.classes for b in c.bases]
         while todo:
             name = todo.pop()
-            if name in exposed or name in out or name not in self.local_class_cursors:
+            if name in exposed or name in out or name not in self.base_cursors:
                 continue
-            cls = self.build_class(self.local_class_cursors[name], annot.Annotations(),
-                                   exposed=False)
+            cls = self.build_class(self.base_cursors[name], annot.Annotations(), exposed=False)
             out[name] = cls
-            todo += [b.name for b in cls.bases if b.access == "public"]
+            todo += [b.name for b in cls.bases]
         return out
 
 

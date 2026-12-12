@@ -15,7 +15,14 @@ from xsigma_bind.diagnostics import Diagnostic, DiagnosticSink
 from xsigma_bind.model import naming
 from xsigma_bind.model.api import Class, Function, Location, Module, TypeIndex, TypeRef
 from xsigma_bind.model.excel import plan_excel
-from xsigma_bind.model.lowering import virtuals
+from xsigma_bind.model.lowering import (
+    crossing_problem,
+    field_problem,
+    selected,
+    unknown_type,
+    virtual_problem,
+    virtuals,
+)
 from xsigma_bind.model.registry import keeps_script_object, registrations
 
 #: Pure-virtual methods beyond which a script subclass becomes tedious to write.
@@ -60,6 +67,70 @@ def _check_function(fn: Function, owner: str, index: TypeIndex, prefix: str,
         check_type(fn.returns, where, fn.location, index, prefix, sink)
 
 
+def _check_python(module: Module, index: TypeIndex, sink: DiagnosticSink) -> None:
+    """Types that Python cannot pass or get (the other languages are checked by the C ABI)."""
+    prefix = module.prefix
+
+    def report(why: str, t: TypeRef, where: str, loc: Location) -> None:
+        if why:
+            sink.error(f"{where} cannot be used from Python: {t.cpp}: {why}", loc.file, loc.line,
+                       hint="return the result, pass const references or objects, or "
+                            f"{prefix}_HIDE the member")
+
+    functions = [("", fn) for fn in module.functions]
+    for cls in module.classes:
+        if cls.kind != "handle" or not selected(cls.only, "python"):
+            continue
+        functions += [(cls.qualname, fn) for fn in cls.all_functions()
+                      if not fn.override_only and (fn.kind == "constructor" or fn.name != "operator<=>")]
+        for f in cls.fields:
+            if selected(f.only, "python") and not unknown_type(f.type, index):
+                report(field_problem(f, index, "python"), f.type, f"{cls.qualname}::{f.name}",
+                       f.location)
+    for owner, fn in functions:
+        if not selected(fn.only, "python"):
+            continue
+        where = f"{owner}::{fn.name}" if owner else fn.qualname or fn.name
+        types = [(p.type, False) for p in fn.params]
+        if fn.kind != "constructor":
+            types.append((fn.returns, True))
+        if any(unknown_type(t, index) for t, _ in types):
+            continue  # already reported
+        why, bad = next(((w, t) for t, result in types
+                         if (w := crossing_problem(t, result, index, "python"))), ("", fn.returns))
+        report(why, bad, where, fn.location)
+
+
+def _check_module_names(module: Module, sink: DiagnosticSink) -> None:
+    """Namespaces do not exist outside C++, so a name is used once per module."""
+    taken: dict[tuple[str, str], list[tuple[str, list[str]]]] = {}
+
+    def take(parent: str, name: str, qualname: str, only: list[str], loc: Location) -> None:
+        for other, languages in taken.setdefault((parent, name), []):
+            if other != qualname and (not only or not languages or set(only) & set(languages)):
+                sink.error(f"{qualname} and {other} both bind as {name}", loc.file, loc.line,
+                           hint=f'rename one with {module.prefix}_NAME("...")')
+                return
+        taken[parent, name].append((qualname, only))
+
+    classes = {c.qualname for c in module.classes}
+
+    def parent_of(qualname: str) -> str:
+        scope = qualname.rpartition("::")[0]
+        return scope if scope in classes else ""
+
+    for cls in module.classes:
+        if cls.kind != "value":
+            take(parent_of(cls.qualname), naming.pascal(cls.exposed_name), cls.qualname, cls.only,
+                 cls.location)
+    for enum in module.enums:
+        take(enum.parent or "", naming.pascal(enum.exposed_name), enum.qualname, enum.only,
+             enum.location)
+    for fn in module.functions:
+        if not fn.name.startswith("operator"):
+            take("", fn.exposed_name, fn.qualname, fn.only, fn.location)
+
+
 def _check_value_class(cls: Class, sink: DiagnosticSink, prefix: str) -> None:
     kinds = plugins.value_kinds()
     kind = kinds.get(cls.value_kind or "")
@@ -85,15 +156,16 @@ def _check_registries(cls: Class, index: TypeIndex, sink: DiagnosticSink, prefix
     for r in registrations(cls):
         fn = r.register
         if r.unregister is None and keeps_script_object(fn, index):
-            sink.error(
+            sink.warning(
                 f"{cls.qualname}::{fn.name} can keep objects implemented in a script, but "
-                f"there is no un{fn.name} to release them; the process would crash when the "
-                "script runtime shuts down", fn.location.file, fn.location.line,
+                f"there is no un{fn.name} to release them; they stay in memory until the "
+                "process ends", fn.location.file, fn.location.line,
                 hint=f"add `static void un{fn.name}({fn.params[0].type.cpp} "
                      f"{fn.params[0].name});`, or {prefix}_HIDE the member")
 
 
-def _check_extensible(cls: Class, index: TypeIndex, sink: DiagnosticSink) -> None:
+def _check_extensible(cls: Class, index: TypeIndex, sink: DiagnosticSink, prefix: str,
+                      languages: tuple[str, ...]) -> None:
     loc = cls.location
     inherited = [index.classes[a] for a in cls.ancestors if a in index.classes]
     if not any(c.has_virtual_destructor for c in (cls, *inherited)):
@@ -101,7 +173,7 @@ def _check_extensible(cls: Class, index: TypeIndex, sink: DiagnosticSink) -> Non
                    loc.file, loc.line, hint=f"add `virtual ~{cls.name}();`")
     if cls.final:
         sink.error(f"EXTENSIBLE class {cls.qualname} is final", loc.file, loc.line)
-    if not any(m.virtual for m in cls.methods):
+    if not virtuals(cls, index):
         sink.warning(f"EXTENSIBLE class {cls.qualname} has no virtual methods to override",
                      loc.file, loc.line)
     pure = [m.name for m in cls.methods if m.pure]
@@ -112,7 +184,15 @@ def _check_extensible(cls: Class, index: TypeIndex, sink: DiagnosticSink) -> Non
             loc.file, loc.line,
             hint="add a C++ adapter base that implements most of them in terms of one or two")
     for m, owner in virtuals(cls, index):
-        if m.noexcept:
+        bound = [x for x in languages if selected(cls.only, x) and x != "excel"]
+        why = next((w for w in (virtual_problem(m, index, x) for x in bound) if w), "")
+        if why and m.pure:
+            sink.error(f"a script cannot implement {owner}::{m.name}, which EXTENSIBLE class "
+                       f"{cls.qualname} needs: {why}", m.location.file, m.location.line,
+                       hint="change the type, give the method an implementation, or remove "
+                            f"{prefix}_EXTENSIBLE")
+            continue
+        if m.noexcept and not why:
             sink.warning(
                 f"{owner}::{m.name} is noexcept, but scripts can override it through "
                 f"EXTENSIBLE class {cls.qualname}: an error in the script ends the process",
@@ -196,29 +276,26 @@ def validate(module: Module, index: TypeIndex, languages: tuple[str, ...] = ("py
         -> list[Diagnostic]:
     sink = DiagnosticSink()
     prefix = module.prefix
-    names: dict[str, str] = {}
+    _check_module_names(module, sink)
     for cls in module.classes:
         if cls.kind == "value":
             _check_value_class(cls, sink, prefix)
+        if cls.kind != "handle":
             continue
-        scope = cls.qualname.rsplit("::", 1)[0] if "::" in cls.qualname else ""
-        key = f"{scope}::{naming.pascal(cls.exposed_name)}"
-        if key in names:
-            sink.error(f"{cls.qualname} and {names[key]} both bind as "
-                       f"{naming.pascal(cls.exposed_name)}", cls.location.file,
-                       cls.location.line, hint=f"rename one with {prefix}_NAME(\"...\")")
-        names[key] = cls.qualname
         for fn in cls.all_functions():
-            _check_function(fn, cls.qualname, index, prefix, sink)
+            if not fn.override_only:  # the others are checked where a script overrides them
+                _check_function(fn, cls.qualname, index, prefix, sink)
         for f in cls.fields:
             check_type(f.type, f"{cls.qualname}::{f.name}", f.location, index, prefix, sink)
         if cls.extensible:
-            _check_extensible(cls, index, sink)
+            _check_extensible(cls, index, sink, prefix, languages)
         _check_registries(cls, index, sink, prefix)
         _check_name_conflicts(cls, index, sink, prefix)
         _check_diamonds(cls, index, sink, prefix)
     for fn in module.functions:
         _check_function(fn, "", index, prefix, sink)
+    if "python" in languages:
+        _check_python(module, index, sink)
     if "excel" in languages:
         plan_excel(module, index, sink)
     for validator in plugins.validators():

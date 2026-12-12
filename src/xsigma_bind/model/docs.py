@@ -22,9 +22,7 @@ def _lines(raw: str) -> list[str]:
             if s.startswith(start):
                 s = s[len(start):]
                 break
-        if s.endswith("*/"):
-            s = s[:-2]
-        s = s.strip()
+        s = s.removesuffix("*/").strip()
         if s.startswith("*"):
             s = s[1:].strip()
         out.append(_INLINE.sub("", s))

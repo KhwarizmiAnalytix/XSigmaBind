@@ -30,13 +30,15 @@ import java.util.function.Function;
  */
 public final class Library {
     public static final String PATH_PROPERTY = "xsigma.bind.library.path";
-    private static final int CAPI_VERSION = 1;
+    private static final int CAPI_VERSION = 2;
 
     private record Type(Class<? extends NativeObject> type,
             Function<Handle, ? extends NativeObject> make) {}
 
     /** C++ class name to Java class, for every loaded module. */
     private static final Map<String, Type> TYPES = new ConcurrentHashMap<>();
+    /** C++ exception class to what makes its Java one, for every loaded module. */
+    private static final Map<String, Function<String, Throwable>> ERRORS = new ConcurrentHashMap<>();
     private static final List<Library> LOADED = new CopyOnWriteArrayList<>();
 
     static {
@@ -44,10 +46,13 @@ public final class Library {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> LOADED.forEach(Library::shutdown)));
     }
 
+    private static Path folder;
+
     private final String prefix;
     private final SymbolLookup symbols;
     private final MethodHandle lastError;
-    private final MethodHandle headersDigest;
+    private final MethodHandle lastErrorType;
+    private final MethodHandle buildId;
     private final MethodHandle allocate;
     private final MethodHandle free;
     private final MethodHandle release;
@@ -62,7 +67,8 @@ public final class Library {
         var p = ValueLayout.ADDRESS;
         var l = ValueLayout.JAVA_LONG;
         lastError = find("_last_error", FunctionDescriptor.of(p));
-        headersDigest = find("_headers_digest", FunctionDescriptor.of(p, p));
+        lastErrorType = find("_last_error_type", FunctionDescriptor.of(p));
+        buildId = find("_build_id", FunctionDescriptor.of(p, p));
         allocate = find("_alloc", FunctionDescriptor.of(p, l));
         free = find("_free", FunctionDescriptor.ofVoid(p));
         release = find("_release", FunctionDescriptor.ofVoid(p));
@@ -90,10 +96,13 @@ public final class Library {
                         + version + ", this jar needs " + CAPI_VERSION);
             }
             imports.forEach((name, other) -> {
-                String mine = lib.digest(name);
-                if (mine != null && !mine.equals(other.digest(name))) {
-                    throw new IllegalStateException(module + " was built with other C++ headers of "
-                            + name + " than the loaded " + name + " library; rebuild them together");
+                String mine = lib.buildId(name);
+                String theirs = other.buildId(name);
+                if (mine != null && !mine.equals(theirs)) {
+                    throw new IllegalStateException(module + " and the loaded " + name
+                            + " library were not built with the same C++ headers of " + name
+                            + ", compiler and options (" + mine + ", not " + theirs
+                            + "); rebuild them together");
                 }
             });
             LOADED.add(lib);
@@ -114,16 +123,33 @@ public final class Library {
                 }
             }
         }
+        // The C++ library itself, when it is a shared one that other jars use too.
+        try (InputStream list = anchor.getResourceAsStream(
+                "/native/" + platform() + "/" + prefix + "_capi.libraries")) {
+            String names = list == null ? "" : new String(list.readAllBytes(), StandardCharsets.UTF_8);
+            for (String name : names.lines().filter(n -> !n.isBlank()).toList()) {
+                SymbolLookup.libraryLookup(extract(anchor, name), Arena.global()); // loads it
+            }
+        }
+        return extract(anchor, file);
+    }
+
+    /** Copies a library out of the jar, next to the ones of other jars: they refer to it there. */
+    private static Path extract(Class<?> anchor, String file) throws IOException {
         String resource = "/native/" + platform() + "/" + file;
         try (InputStream in = anchor.getResourceAsStream(resource)) {
             if (in == null) {
                 throw new IllegalStateException(file + " was not found: not " + resource
                         + " in the jar of " + anchor.getName() + ", nor in -D" + PATH_PROPERTY);
             }
-            Path folder = Files.createTempDirectory("xsigma-bind");
+            synchronized (LOADED) {
+                if (folder == null) {
+                    folder = Files.createTempDirectory("xsigma-bind");
+                    folder.toFile().deleteOnExit(); // deleted in reverse order: the files first
+                }
+            }
             Path out = folder.resolve(file);
             Files.copy(in, out);
-            folder.toFile().deleteOnExit(); // deleted in reverse order: the file first
             out.toFile().deleteOnExit();
             return out;
         }
@@ -162,6 +188,10 @@ public final class Library {
     public <T extends NativeObject> void register(String cppName, Class<T> type,
             Function<Handle, T> make) {
         TYPES.put(cppName, new Type(type, make));
+    }
+
+    public void registerError(String cppName, Function<String, Throwable> make) {
+        ERRORS.put(cppName, make);
     }
 
     public Call call() {
@@ -216,12 +246,12 @@ public final class Library {
         return new String(bytes, StandardCharsets.UTF_8);
     }
 
-    private String digest(String module) {
+    private String buildId(String module) {
         try (Arena arena = Arena.ofConfined()) {
             byte[] bytes = module.getBytes(StandardCharsets.UTF_8);
             MemorySegment name = arena.allocate(bytes.length + 1L);
             MemorySegment.copy(bytes, 0, name, ValueLayout.JAVA_BYTE, 0, bytes.length);
-            MemorySegment s = (MemorySegment) headersDigest.invokeExact(name);
+            MemorySegment s = (MemorySegment) buildId.invokeExact(name);
             return s.address() == 0 ? null : text(s);
         } catch (Throwable t) {
             throw Call.failure(t);
@@ -231,6 +261,17 @@ public final class Library {
     String lastError() {
         try {
             return text((MemorySegment) lastError.invokeExact());
+        } catch (Throwable t) {
+            throw Call.failure(t);
+        }
+    }
+
+    /** The exception for the last error if the C++ library declares its class, else null. */
+    Throwable ownError(String message) {
+        try {
+            MemorySegment type = (MemorySegment) lastErrorType.invokeExact();
+            Function<String, Throwable> make = type.address() == 0 ? null : ERRORS.get(text(type));
+            return make == null ? null : make.apply(message);
         } catch (Throwable t) {
             throw Call.failure(t);
         }

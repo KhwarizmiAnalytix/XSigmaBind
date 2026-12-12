@@ -11,6 +11,8 @@
 
 #include <string>
 
+#include "xsigma_bind_runtime.h"
+
 #include <datetime.h>
 #include <chrono>
 #include <cmath>

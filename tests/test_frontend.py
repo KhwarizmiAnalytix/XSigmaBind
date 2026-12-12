@@ -21,7 +21,7 @@ def test_parses_without_errors(demo) -> None:  # type: ignore[no-untyped-def]
 
 
 def test_value_kinds_and_handles(demo) -> None:  # type: ignore[no-untyped-def]
-    module, index, _ = demo
+    _, index, _ = demo
     assert index.classes["demo::date"].kind == "value"
     assert index.classes["demo::date"].value_kind == "ymd"
     assert index.classes["demo::tenor"].value_kind == "string"

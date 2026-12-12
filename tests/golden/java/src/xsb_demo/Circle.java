@@ -122,7 +122,7 @@ public class Circle extends Shape {
         return other instanceof Circle o && equalTo(o);
     }
 
-    /** The same for all: C++ gives no hash that agrees with its ==. */
+    /** The same for all, so slow in large maps: give the C++ class a hash() that agrees with ==. */
     @Override
     public int hashCode() {
         return Circle.class.hashCode();

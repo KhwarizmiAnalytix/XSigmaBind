@@ -70,7 +70,7 @@ def _filter(args: list[str], directory: Path) -> list[str]:
             continue
         if any(arg.startswith(k) for k in _KEEP_SINGLE):
             out.append(arg)
-        elif arg.startswith("/I") or arg.startswith("/D"):  # MSVC spelling
+        elif arg.startswith(("/I", "/D")):  # MSVC spelling
             out.append("-" + arg[1:])
         i += 1
     return out

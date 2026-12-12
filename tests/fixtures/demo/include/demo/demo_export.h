@@ -12,6 +12,8 @@
 #define DEMO_THREADSAFE  __attribute__((annotate("xsigma:threadsafe")))
 #define DEMO_VALUE(kind) __attribute__((annotate("xsigma:value=" #kind)))
 #define DEMO_EXTENSIBLE  __attribute__((annotate("xsigma:extensible")))
+#define DEMO_NULLABLE    __attribute__((annotate("xsigma:nullable")))
+#define DEMO_KEPT        __attribute__((annotate("xsigma:kept")))
 #else
 #define DEMO_EXPOSE
 #define DEMO_HIDE
@@ -22,6 +24,8 @@
 #define DEMO_THREADSAFE
 #define DEMO_VALUE(kind)
 #define DEMO_EXTENSIBLE
+#define DEMO_NULLABLE
+#define DEMO_KEPT
 #endif
 
 #include <memory>

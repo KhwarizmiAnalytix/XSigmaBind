@@ -30,7 +30,7 @@ lib = ct.CDLL(sys.argv[1])
 second = ct.CDLL(sys.argv[2])
 for library, prefix in ((lib, "demo"), (second, "second")):
     for name, restype, argtypes in (
-            ("last_error", ct.c_char_p, []), ("headers_digest", ct.c_char_p, [ct.c_char_p]),
+            ("last_error", ct.c_char_p, []), ("build_id", ct.c_char_p, [ct.c_char_p]),
             ("type_name", ct.c_char_p, [ct.c_void_p]), ("script_user", ct.c_void_p, [ct.c_void_p]),
             ("alloc", ct.c_void_p, [ct.c_int64]), ("free", None, [ct.c_void_p]),
             ("release", None, [ct.c_void_p])):
@@ -124,9 +124,9 @@ def square(side: float) -> Script:
 
 
 def check_values() -> None:
-    assert lib.demo_capi_version() == 1
-    assert len(lib.demo_headers_digest(b"Demo")) == 64
-    assert lib.demo_headers_digest(b"Other") is None
+    assert lib.demo_capi_version() == 2
+    assert len(lib.demo_build_id(b"Demo").split(b":")[0]) == 64
+    assert lib.demo_build_id(b"Other") is None
     assert packed("next_weekday__date", 20261127) == struct.pack("=bbq", 1, 1, 20261130)
     lag = struct.pack("=bq", 1, 2)
     assert packed("next_weekday__date_optional_int", 20261127, lag, ct.c_int64(len(lag))) \
@@ -211,7 +211,7 @@ def check_callbacks() -> None:
 
 def check_two_libraries() -> None:
     """Objects of one library used, kept and returned by another."""
-    assert second.second_headers_digest(b"Demo") == lib.demo_headers_digest(b"Demo")
+    assert second.second_build_id(b"Demo") == lib.demo_build_id(b"Demo")
     h = obj("holder_new__void", module="second")
     circle = obj("circle_new__double", 2.0)
     call("holder_keep__shared_ptr_shape", h, circle, module="second")

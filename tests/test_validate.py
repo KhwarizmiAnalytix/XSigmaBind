@@ -75,12 +75,49 @@ def test_excel_overloads_need_names() -> None:
     assert len(errors) == 2 and all("Excel has no overloading" in e for e in errors)
 
 
-def test_registry_needs_unregister_for_script_objects() -> None:
-    errors = _errors(parse_invalid("registry_no_unregister"))
-    assert len(errors) == 2
-    assert "inv/api.h:14: error: inv::registry::register_callback can keep objects" in errors[0]
-    assert "inv/api.h:13: error: inv::registry::register_source can keep objects" in errors[1]
-    assert "add `static void unregister_source(const std::string& name);`" in errors[1]
+def test_registry_without_unregister() -> None:
+    diags = parse_invalid("registry_no_unregister")
+    assert not _errors(diags)
+    found = [d.format() for d in diags if d.severity is Severity.WARNING]
+    assert len(found) == 2
+    assert "inv/api.h:14: warning: inv::registry::register_callback can keep objects" in found[0]
+    assert "inv/api.h:13: warning: inv::registry::register_source can keep objects" in found[1]
+    assert "add `static void unregister_source(const std::string& name);`" in found[1]
+
+
+def test_output_parameters() -> None:
+    errors = _errors(parse_invalid("output_parameter"))
+    assert len(errors) == 3
+    for line, name in ((9, "inv::solve"), (10, "inv::sort"), (13, "inv::reader::next")):
+        error = next(e for e in errors if f"inv/api.h:{line}: error: {name} " in e)
+        assert "cannot be used from Python" in error and "the caller would not see" in error
+        assert "return the result" in error
+
+
+def test_one_name_for_two_declarations() -> None:
+    errors = _errors(parse_invalid("duplicate_names"))
+    assert [e.splitlines()[0] for e in errors] == [
+        "inv/api.h:4: error: rates::curve and credit::curve both bind as Curve",
+        "inv/api.h:5: error: rates::price and credit::price both bind as price",
+        "inv/api.h:6: error: rates::price and credit::price both bind as price"]
+    assert all('rename one with DEMO_NAME("...")' in e for e in errors)
+
+
+def test_pure_virtual_methods_that_a_script_cannot_implement() -> None:
+    errors = _errors(parse_invalid("unimplementable_virtual"))
+    for line, name, why in ((9, "name", "gone when C++ reads it"),
+                            (10, "fill", "changes made through a non-const reference")):
+        error = next(e for e in errors if f"implement inv::model::{name}," in e)
+        assert f"inv/api.h:{line}: error:" in error and why in error
+        assert "give the method an implementation, or remove DEMO_EXTENSIBLE" in error
+    assert not any("trace" in e or "value" in e.split("which")[0] for e in errors)
+
+
+def test_private_destructor() -> None:
+    errors = _errors(parse_invalid("private_destructor"))
+    assert len(errors) == 1
+    assert "inv/api.h:4: error: inv::pooled has no public destructor" in errors[0]
+    assert "make the destructor public" in errors[0]
 
 
 def test_ymd_warns_about_a_time_of_day() -> None:

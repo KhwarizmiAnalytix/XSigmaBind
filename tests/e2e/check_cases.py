@@ -1,0 +1,219 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
+"""Behaviour of the module generated from tests/fixtures/cases: C++ that used to crash or to
+give wrong results (docs/design-review-2026-12-12.md). Run with the module on PYTHONPATH."""
+
+from __future__ import annotations
+
+import gc
+import sys
+from collections.abc import Callable
+from typing import Any
+
+import xsb_cases as c
+
+
+def raises(error: type[BaseException], text: str, call: Callable[[], Any]) -> None:
+    try:
+        call()
+    except error as e:
+        assert text in str(e), f"{text!r} not in {e}"
+        assert type(e) is error, type(e)
+    else:
+        raise AssertionError(f"expected {error.__name__}: {text}")
+
+
+def check_null() -> None:  # M1
+    raises(TypeError, "incompatible function arguments", lambda: c.price(None))
+    raises(TypeError, "incompatible function arguments", lambda: c.total([c.Curve(), None]))
+    assert c.price(c.Curve(0.5)) == 50
+    assert c.total([c.Curve(1), c.Curve(2)]) == 3
+    assert c.price_or_zero(None) == 0 and c.is_default() and c.is_default(None)
+    assert not c.is_default(c.Curve())
+
+
+def check_const() -> None:  # W7
+    official = c.official()
+    raises(TypeError, "read-only", lambda: official.set_rate(8.88))
+    raises(TypeError, "read-only", lambda: setattr(official, "spread", 1.0))
+    raises(TypeError, "read-only", lambda: c.bump(official))
+    raises(TypeError, "read-only", lambda: c.bump_shared(official))
+    raises(TypeError, "read-only", lambda: c.officials()[0].set_rate(1.0))
+    assert official.rate() == 0.05 and c.price(official) == 5
+    assert c.official() is official
+    official = None  # the mark does not depend on this Python object
+    raises(TypeError, "read-only", lambda: c.official().set_rate(1.0))
+
+    mine = c.Curve()
+    mine.set_rate(0.1)
+    c.bump(mine)
+    c.bump_shared(mine)
+    assert abs(mine.rate() - 2.1) < 1e-12
+
+    desk = c.Desk()
+    raises(TypeError, "read-only", lambda: desk.view().set_rate(1.0))
+    view = desk.view()
+    desk.edit().set_rate(0.7)  # the same object, now reached through a non-const function
+    assert view.rate() == 0.7
+    desk.own.set_rate(0.3)
+    assert desk.own.rate() == 0.3
+    fixed = c.official_desk()
+    raises(TypeError, "read-only", fixed.edit)
+    raises(TypeError, "read-only", lambda: fixed.own.set_rate(1.0))
+
+
+def check_lending() -> None:  # M2
+    kept = []
+
+    class Pricer(c.Pricer):
+        def price(self, i: c.Inst) -> float:
+            assert type(i) is c.Swap and i.kind() == 2
+            kept.append(i)
+            return float(len(i.ccy))
+
+    size = float(len(c.Swap().ccy))
+    assert Pricer().run() == size
+    raises(ReferenceError, "duration of a call", lambda: kept[0].ccy)
+    raises(TypeError, "incompatible", lambda: c.Pricer.price(Pricer(), kept[0]))
+    assert c.with_swap(lambda i: len(i.ccy) + i.kind()) == size + 2
+    kept.clear()
+    gc.collect()
+
+
+class Square(c.Fn):
+    def f(self, x: float) -> float:
+        return x * x
+
+
+def check_threads() -> None:  # M3
+    job = c.Job(Square())
+    assert job.value == 16.0
+
+
+def check_static_storage() -> None:  # M4: the process must end normally afterwards
+    c.Settings.set_default(Square())
+    c.Settings.on_change(lambda i: None)
+    assert c.Settings.apply(3.0) == 9.0
+
+
+def check_kept() -> None:  # S2
+    curve = c.Curve(0.25)
+    holder = c.Holder(curve)
+    references = sys.getrefcount(curve)
+    del curve
+    gc.collect()
+    assert holder.rate() == 0.25 and references > 2
+    holder.use(c.Curve(0.5))
+    gc.collect()
+    assert holder.rate() == 0.5
+
+
+def check_using() -> None:  # W1 to W3
+    assert c.Both().source() == "second"
+    scale = c.TextScale()
+    assert scale.times(2.0) == 6 and scale.times(2.0, 3.0) == 12 and scale.times("ab") == "abab"
+    facade = c.Facade()
+    facade.raise_(2) if hasattr(facade, "raise_") else getattr(facade, "raise")(2)
+    facade.tag = "new"
+    assert facade.level() == 3 and c.Facade.limit() == 10 and facade.tag == "new"
+    leaf = c.Leaf()
+    assert leaf.deep() == 7 and leaf.deep(2) == 14 and leaf.shallow() == 3
+
+
+def check_special_members() -> None:  # B1, B5
+    assert c.Renamed("a").name() == "a" and c.Renamed("a", 1).name() == "a1"
+    raises(TypeError, "incompatible", c.Renamed)
+    odd = c.OddFields(3)
+    odd.low_bits, odd.shared, odd.text = 5, 11, "t"
+    assert (odd.low_bits, odd.shared, odd.fixed, odd.lvalue_only()) == (5, 11, 5, "t")
+    assert c.OddFields(1).shared == 11
+    raises(AttributeError, "", lambda: setattr(odd, "fixed", 1))
+    car = c.Car()
+    car.motor.power = 7
+    assert car.motor.power == 7
+    raises(AttributeError, "", lambda: setattr(car, "motor", c.Engine()))
+
+    class Step(c.NamedStep):
+        def do_run(self, x: float) -> float:
+            return x + 1
+
+    assert Step().run(1.0) == 2.0 and Step().label() == "step"
+
+    class Leaf(c.Leaf):
+        def twice(self, x: int) -> int:
+            return 3 * x
+
+    assert Leaf().twice(2) == 6
+
+
+def check_properties() -> None:  # B6
+    class Quote(c.Quote):
+        def __init__(self) -> None:
+            super().__init__()
+            self.offset = 1.0
+
+        @property
+        def mid(self) -> float:
+            return super().mid + self.offset
+
+        @mid.setter
+        def mid(self, value: float) -> None:
+            self.offset = value
+
+    quote = Quote()
+    assert quote.mid == 2.5 and quote.doubled() == 5.0
+    quote.assign(4.0)
+    assert quote.offset == 4.0 and quote.doubled() == 11.0
+    plain = c.Quote()
+    plain.mid = 3.0
+    assert plain.doubled() == 6.0
+
+    class ReadOnly(c.Quote):
+        @property
+        def mid(self) -> float:
+            return 10.0
+
+    fixed = ReadOnly()
+    fixed.assign(1.0)  # no setter in the script, so the one of C++
+    assert fixed.doubled() == 20.0
+
+
+def check_types() -> None:  # B4, W4, W6, S4
+    assert c.sum([1, 2.5]) == 3.5 and c.sum(()) == 0 and c.constants() == [1.0, 2.5]
+    assert c.rates_price(1.0) == 2.0
+    assert [c.uses(), c.uses(), c.uses(5), c.uses(step=2)] == [1, 1, 5, 2]
+    mine = c.Options()
+    assert c.uses(1, mine) == 1 and c.uses(o=mine, step=1) == 2
+    assert hash(c.Curve()) == hash(c.Curve(2.0))
+
+
+def check_templates() -> None:  # B1, B2, W9
+    m = c.MatrixD(2, 3, 1.5)
+    assert (m.rows(), m.size(), m.at(1, 2), c.MatrixD.block()) == (2, 6, 1.5, 4)
+    m.set(0, 1, 4.0)
+    total = m + c.MatrixD(2, 3)
+    assert total.at(0, 1) == 4.0 and total.at(0, 0) == 1.5
+    m.fill(2.0)  # from the base template
+    assert m.at(1, 1) == 2.0 and m.layout() == c.MatrixD.Order.ROWS
+    assert c.Matrix8(1, 1).at(0, 0) == 0.0 and c.Matrix8.block() == 8
+    assert c.BitMatrix().describe() == "bits"
+    samples = c.Samples(3)
+    samples.fill(1.0)
+    assert samples.size() == 3
+
+
+def check_exceptions() -> None:  # S1
+    raises(c.LibraryError, "library", lambda: c.fail("library"))
+    raises(c.BadQuote, "quote", lambda: c.fail("quote"))
+    assert issubclass(c.BadQuote, c.LibraryError) and issubclass(c.LibraryError, RuntimeError)
+    for kind, error in (("overflow", OverflowError), ("range", ValueError), ("index", IndexError),
+                        ("logic", RuntimeError), ("argument", ValueError)):
+        raises(error, kind, lambda kind=kind: c.fail(kind))  # type: ignore[misc]
+
+
+if __name__ == "__main__":
+    for name, check in list(globals().items()):
+        if name.startswith("check_"):
+            check()
+    print("ok")

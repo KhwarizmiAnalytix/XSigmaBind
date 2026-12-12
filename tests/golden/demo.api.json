@@ -11,7 +11,7 @@
     "demo/point.h",
     "demo/shape.h"
   ],
-  "headers_digest": "1534017c3cc1bb153588bbe85851483b0e6f6f692d9ee393e1a5afe39427fbcf",
+  "headers_digest": "ec6b0e929711b14783789585bef112286f2fa6bb673f03d6ee6fb1d38d6fc690",
   "classes": [
     {
       "qualname": "demo::circle",
@@ -27,6 +27,7 @@
       "polymorphic": true,
       "final": true,
       "default_constructible": true,
+      "has_virtual_destructor": true,
       "constructors": [
         {
           "name": "circle",
@@ -388,6 +389,7 @@
       ],
       "polymorphic": true,
       "default_constructible": true,
+      "has_virtual_destructor": true,
       "constructors": [
         {
           "name": "exchange_calendar",
@@ -1329,7 +1331,7 @@
       "alias_of": "demo::small_vector<double>",
       "constructors": [
         {
-          "name": "small_vector<T>",
+          "name": "vector_d",
           "exposed_name": "__init__",
           "kind": "constructor",
           "overload_suffix": "void",
@@ -1339,7 +1341,7 @@
           }
         },
         {
-          "name": "small_vector<T>",
+          "name": "vector_d",
           "exposed_name": "__init__",
           "kind": "constructor",
           "params": [

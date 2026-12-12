@@ -22,6 +22,8 @@ no header.
 #define DATETIME_THREADSAFE  __attribute__((annotate("xsigma:threadsafe")))
 #define DATETIME_VALUE(kind) __attribute__((annotate("xsigma:value=" #kind)))
 #define DATETIME_EXTENSIBLE  __attribute__((annotate("xsigma:extensible")))
+#define DATETIME_NULLABLE    __attribute__((annotate("xsigma:nullable")))
+#define DATETIME_KEPT        __attribute__((annotate("xsigma:kept")))
 #else
 #define DATETIME_EXPOSE
 #define DATETIME_HIDE
@@ -32,6 +34,8 @@ no header.
 #define DATETIME_THREADSAFE
 #define DATETIME_VALUE(kind)
 #define DATETIME_EXTENSIBLE
+#define DATETIME_NULLABLE
+#define DATETIME_KEPT
 #endif
 ```
 
@@ -57,6 +61,7 @@ parse.
 | Member | `DATETIME_HIDE void helper();` (before the declaration) |
 | Free function | `DATETIME_EXPOSE double f(…);` (on the declaration in the header) |
 | Template instantiation | `using matrix_d DATETIME_EXPOSE = matrix<double>;` |
+| Parameter | `double price(DATETIME_NULLABLE std::shared_ptr<const curve> c);` (before its type) |
 
 ## Tags
 
@@ -71,6 +76,29 @@ parse.
 | `THREADSAFE` | Safe to call concurrently. Registered thread-safe in Excel; in Python the call runs without the GIL, so C++ worker threads it starts can call script overrides. On a class, it applies to every member. |
 | `VALUE(kind)` | Converted to a native type rather than wrapped (see below). |
 | `EXTENSIBLE` | Scripts may subclass it. Needs a virtual destructor and must not be `final`. More than three pure-virtual methods triggers a warning. So does a `noexcept` virtual method: C++ cannot pass on an error raised by the script, so the process ends. |
+| `NULLABLE` | On a `std::shared_ptr` parameter: the caller may pass nothing (`None`, `null`, an empty cell). Otherwise that is an error before C++ is called. A default of `nullptr` implies it. |
+| `KEPT` | On a reference or pointer parameter: the object stores it, so the bindings keep the argument alive as long as the object. A `std::shared_ptr` needs no annotation. |
+
+## Exceptions
+
+Expose a class derived from `std::exception` to give it a class of its own in Python and Java,
+with the bases it has in C++:
+
+```cpp
+class DATETIME_EXPOSE date_error : public std::runtime_error { using std::runtime_error::runtime_error; };
+```
+
+Scripts catch it by name (`DateError`); it can only be thrown, not passed as an argument. Any
+other exception becomes the nearest one in the table of [languages.md](languages.md).
+
+## What scripts may change, and for how long
+
+- An object that C++ returns as `const` (`std::shared_ptr<const T>`, `const T&`) is read-only in
+  a script: its setters, fields and non-const methods raise an error, and so does passing it where
+  C++ wants a `T&`.
+- An object returned by reference keeps the object it belongs to alive.
+- An object that C++ passes by reference to a script's override or callback is only lent. Using it
+  after the call raises an error, instead of reading memory that is gone.
 
 ## Value kinds
 
@@ -97,27 +125,43 @@ members fail the build and are listed. Plugins can add kinds through
    `std::string_view`, `std::vector`, `std::optional`, `std::span`, `std::map`,
    `std::pair`/`std::tuple`, `std::function`, `std::shared_ptr`), a `VALUE` type, or an
    exposed (or imported) class or enum fails the build. The error names the annotation
-   to add.
+   to add. So does a type that a script could not use as C++ means it: an output parameter
+   (`std::vector<double>&`, `std::span<double>`), an object of a class that cannot be copied
+   passed by value, or a pointer to anything but an exposed class.
 3. An `auto` return type fails; declare the concrete type, or `HIDE` the member.
 4. Classes that are not `VALUE` types are handles, shared through `std::shared_ptr`
    (`ptr_const<T>` / `ptr_mutable<T>`).
 5. Exposed public base classes stay base classes in every language. The public members
    of an unexposed public base are copied into the derived class.
 6. Inheriting the same method name from two bases fails unless the class resolves it
-   with `using Base::name;`, `NAME(...)` or `HIDE`.
+   with `using Base::name;`, `NAME(...)` or `HIDE`. A `using` declaration binds what it names
+   as a member of the class, also from a base that is not exposed or not public.
 7. A non-virtual diamond whose shared base is exposed fails. Inherit that base virtually.
 8. Default arguments are rewritten with fully qualified names. A default that can't be
-   named from generated code (a macro, a template parameter, a private member) is kept
-   in C++: Python gets one overload per arity and C++ applies the default.
+   named from generated code (a macro, a template parameter, a private member), or that runs
+   code (`now()`, `std::make_shared<options>()`), is kept in C++: Python gets one overload per
+   arity and C++ applies the default on each call.
+9. Namespaces do not exist outside C++. Two classes, enums or functions of one name in different
+   namespaces fail; rename one with `NAME("…")`.
+10. A pure-virtual method of an `EXTENSIBLE` class fails if a script cannot implement it, for
+    example because it returns a `std::string_view` or writes to a parameter.
+11. An exposed class without a public destructor fails.
 
-9. A static `register_x(key, …)` that can keep an object implemented in a script (an
-   `EXTENSIBLE` class or a `std::function`) needs a matching `unregister_x(key)`. Without
-   it the process crashes when the interpreter exits with the object still registered.
+A static `register_x(key, …)` that can keep an object implemented in a script (an `EXTENSIBLE`
+class or a `std::function`) gives a warning without a matching `unregister_x(key)`: nothing can
+release the object before the process ends.
 
 Only headers that use `<PREFIX>_EXPOSE`, directly or through a macro of the library, are
 parsed, with whatever they include. Back-end headers that can't be compiled on every
 machine (AVX, CUDA) can stay in the public include directory as long as no annotated
 header includes them.
+
+## Class templates
+
+Expose an alias for each instantiation. Types named through the template's own aliases
+(`value_type`, `size_type`), non-type parameters, explicit specializations, and members inherited
+from a base template or brought in with `using` are all bound. A member with a `requires` clause is
+left out; `xsigma-bind parse -v` lists everything that is.
 
 ## Naming
 

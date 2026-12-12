@@ -26,9 +26,15 @@
 cmake_minimum_required(VERSION 3.20)
 project({{ c.target }}Bindings VERSION {{ c.version }} LANGUAGES C CXX)
 
+{% if c.shared %}
+# The package ships the library and the C++ dependencies built here as shared libraries, which
+# the packages that use its types load too.
+set(BUILD_SHARED_LIBS ON)
+{% else %}
 # The library and its C++ dependencies are linked into the module, so the package has no
 # shared library to find at run time.
 set(BUILD_SHARED_LIBS OFF)
+{% endif %}
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 {% for name, value in c.cmake.items() %}
 {% if value is boolean %}

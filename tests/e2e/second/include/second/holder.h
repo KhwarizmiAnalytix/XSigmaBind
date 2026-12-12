@@ -101,6 +101,12 @@ public:
     }
 };
 
+/// Whether this library's C++ code sees what was registered through the demo's bindings.
+SECOND_EXPOSE inline bool sees_shape(const std::string& name)
+{
+    return demo::shape_registry::is_registered(name);
+}
+
 class SECOND_EXPOSE unit_square : public demo::shape
 {
 public:

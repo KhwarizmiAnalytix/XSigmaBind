@@ -56,16 +56,17 @@ def annotated_headers(headers: list[Path], prefix: str) -> list[Path]:
             if f'"{PREFIX}' in bodies[h] or not macros.isdisjoint(_WORD.findall(bodies[h]))]
 
 
-def digest(root: Path, headers: list[str]) -> str:
-    """Fingerprint of the named headers under ``root``; empty if one is missing.
+def digest(roots: list[Path], headers: list[str]) -> str:
+    """Fingerprint of the named headers, each taken from the first of ``roots`` that has it;
+    empty if one is missing.
 
     Modules exchange C++ objects, so each must be compiled against the same class layouts.
     Versions are too coarse to tell: two commits of "1.0.0" may differ.
     """
     out = hashlib.sha256()
     for name in sorted(headers):
-        path = root / name
-        if not path.is_file():
+        path = next((r / name for r in roots if (r / name).is_file()), None)
+        if path is None:
             return ""
         out.update(name.encode() + b"\0")
         out.update(path.read_bytes().replace(b"\r\n", b"\n") + b"\0")

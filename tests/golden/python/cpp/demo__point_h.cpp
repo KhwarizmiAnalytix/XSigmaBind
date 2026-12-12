@@ -7,7 +7,31 @@
 
 #include "demo/point.h"
 
-namespace py = pybind11;
+namespace pybind11
+{
+namespace detail
+{
+template <>
+struct type_caster<std::shared_ptr<demo::point>> : xsigma_bind::shared_caster<demo::point>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<const demo::point>> : xsigma_bind::shared_caster<const demo::point>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<demo::vector_d>> : xsigma_bind::shared_caster<demo::vector_d>
+{
+};
+template <>
+struct type_caster<std::shared_ptr<const demo::vector_d>> : xsigma_bind::shared_caster<const demo::vector_d>
+{
+};
+}  // namespace detail
+}  // namespace pybind11
+
+namespace py  = pybind11;
+namespace xsb = xsigma_bind;
 
 using xsb_class_demo__point = py::class_<demo::point, py::smart_holder>;
 
@@ -30,8 +54,8 @@ void xsb_define_demo__point(py::module_& m)
     cls.def_static("origin", static_cast<demo::point (*)()>(&demo::point::origin), "");
     cls.def("__str__", [](const demo::point& self) { return std::string(self.to_string()); });
     cls.def("__repr__", [](const demo::point& self) { return "<Point " + std::string(self.to_string()) + ">"; });
-    cls.def_readwrite("x", &demo::point::x_, "");
-    cls.def_readwrite("y", &demo::point::y_, "");
+    xsb::def_field(cls, "x", &demo::point::x_, "");
+    xsb::def_field(cls, "y", &demo::point::y_, "");
 }
 
 using xsb_class_demo__vector_d = py::class_<demo::vector_d, py::smart_holder>;
@@ -49,7 +73,7 @@ void xsb_define_demo__vector_d(py::module_& m)
     cls.def(py::init<std::size_t, double>(), py::arg("n"), py::arg("value"), "");
     cls.def("size", static_cast<std::size_t (demo::vector_d::*)() const>(&demo::vector_d::size), "");
     cls.def("get", static_cast<double (demo::vector_d::*)(std::size_t) const>(&demo::vector_d::get), py::arg("i"), "");
-    cls.def("set", static_cast<void (demo::vector_d::*)(std::size_t, double)>(&demo::vector_d::set), py::arg("i"), py::arg("value"), "");
+    cls.def("set", static_cast<void (demo::vector_d::*)(std::size_t, double)>(&demo::vector_d::set), py::arg("i"), py::arg("value"), xsb::mutates<false, 0>(), "");
     cls.def("sum", static_cast<double (demo::vector_d::*)() const>(&demo::vector_d::sum), "");
 }
 

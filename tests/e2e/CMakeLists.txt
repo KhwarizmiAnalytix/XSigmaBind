@@ -56,5 +56,18 @@ xsigma_add_bindings(second
   IMPORT_JARS ${demo_JAR}
   OUTPUT_DIR  "${CMAKE_CURRENT_BINARY_DIR}/second")
 
+# Every case of docs/design-review-2026-12-12.md that must bind correctly.
+set(CASES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/cases")
+add_library(cases INTERFACE)
+target_include_directories(cases INTERFACE "${CASES_DIR}/include")
+xsigma_add_bindings(cases
+  PREFIX      CASES
+  NAMESPACE   cases
+  MODULE      Cases
+  PACKAGE     xsb_cases
+  LANGUAGES   ${_languages}
+  INCLUDE_DIR "${CASES_DIR}/include"
+  OUTPUT_DIR  "${CMAKE_CURRENT_BINARY_DIR}/cases")
+
 # One interpreter for the modules of both libraries.
 xsigma_add_python_interpreter(demopython demo second)

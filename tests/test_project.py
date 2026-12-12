@@ -92,6 +92,21 @@ def test_other_languages(repo: Path) -> None:
         project.load(config)
 
 
+def test_shared_library(repo: Path) -> None:
+    project.init(repo, {})
+    config = repo / "bindings" / project.CONFIG
+    text = config.read_text(encoding="utf-8")
+    assert "shared = false" in text
+    assert "set(BUILD_SHARED_LIBS OFF)" in (repo / "bindings" / "CMakeLists.txt").read_text("utf-8")
+    shared = text.replace("shared = false", "shared = true")
+    config.write_text(shared, encoding="utf-8")
+    project.init(repo, {})
+    assert "set(BUILD_SHARED_LIBS ON)" in (repo / "bindings" / "CMakeLists.txt").read_text("utf-8")
+    config.write_text(shared.replace('["python"]', '["python", "excel"]'), encoding="utf-8")
+    with pytest.raises(BindError, match="an Excel add-in is a single file"):
+        project.load(config)
+
+
 def test_never_overwrites_hand_written_files(repo: Path) -> None:
     (repo / "bindings").mkdir()
     mine = repo / "bindings" / "CMakeLists.txt"
@@ -145,8 +160,9 @@ def test_digest_ignores_line_endings(tmp_path: Path) -> None:
     for name, newline in (("a", b"\n"), ("b", b"\r\n")):
         (tmp_path / name).mkdir()
         (tmp_path / name / "x.h").write_bytes(b"one" + newline + b"two" + newline)
-    assert digest(tmp_path / "a", ["x.h"]) == digest(tmp_path / "b", ["x.h"]) != ""
-    assert digest(tmp_path / "a", ["missing.h"]) == ""
+    assert digest([tmp_path / "a"], ["x.h"]) == digest([tmp_path / "b"], ["x.h"]) != ""
+    assert digest([tmp_path / "a"], ["missing.h"]) == ""
+    assert digest([tmp_path / "missing", tmp_path / "a"], ["x.h"]) == digest([tmp_path / "a"], ["x.h"])
 
 
 @pytest.mark.e2e
