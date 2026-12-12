@@ -86,6 +86,7 @@ def test_other_languages(repo: Path) -> None:
     cmake = (repo / "bindings" / "CMakeLists.txt").read_text(encoding="utf-8")
     assert 'set(BINDINGS_LANGUAGES "python;java;excel" CACHE' in cmake
     assert "EXCEL_PREFIX DM" in cmake and "component java" in cmake
+    assert "xsigma_add_python_interpreter(demopython Demo)" in cmake
     config.write_text(text.replace('["python"]', '["csharp"]'), encoding="utf-8")
     with pytest.raises(BindError, match="csharp"):
         project.load(config)

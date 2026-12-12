@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdexcept>
+
 #include "dep.h"
 
 #if defined(__XSIGMA_WRAP__) && defined(__clang__)
@@ -15,6 +17,15 @@ class HDR_EXPOSE thing
 {
 public:
     int answer() const { return dep_answer(); }
+    /// Where the debugger test stops.
+    int fail(int value) const
+    {
+        if (value < 0)
+        {
+            throw std::out_of_range("value is negative");
+        }
+        return value;
+    }
     /// Differs per configuration, to tell the built modules apart.
     bool debug() const
     {

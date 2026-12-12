@@ -146,14 +146,97 @@ def test_python_module_uses_another_modules_classes(built: Path) -> None:
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
-def test_interface_library_with_two_configurations(tmp_path: Path) -> None:
+def _interpreter(directory: Path, *args: str, name: str = "demopython",
+                 **env: str) -> subprocess.CompletedProcess[str]:
+    clean = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    exe = directory / (f"{name}.exe" if os.name == "nt" else name)
+    return subprocess.run([str(exe), *args], env={**clean, **env}, capture_output=True,
+                          text=True, timeout=120, check=False)
+
+
+def test_interpreter_runs_scripts(built: Path) -> None:
+    proc = _interpreter(built, str(ROOT / "tests" / "e2e" / "check_demo.py"))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_interpreter_is_the_configured_python(built: Path, tmp_path: Path) -> None:
+    """Same environment as the Python of the build, and both libraries' modules, also in the
+    Python processes a script starts; PYTHONPATH and the exit code still work."""
+    (tmp_path / "mine.py").write_text("", encoding="utf-8")
+    code = ("import subprocess, sys, pybind11, mine, xsb_demo, xsb_second; "
+            "print(sys.prefix, sys.argv[1], sep='\\n'); "
+            "sys.exit(3 + subprocess.call([sys.executable, '-c', 'import xsb_demo']))")
+    proc = _interpreter(built, "-c", code, "a b", PYTHONPATH=str(tmp_path))
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    prefix, argument = proc.stdout.splitlines()
+    assert Path(prefix) == Path(sys.prefix) and argument == "a b"
+
+
+def test_interpreter_prints_the_python_stack_of_a_crash(built: Path) -> None:
+    proc = _interpreter(built, "-c", "import os\ndef failing(): os.abort()\nfailing()")
+    assert proc.returncode != 0 and "in failing" in proc.stderr, proc.stderr
+
+
+@pytest.mark.skipif(os.name == "nt", reason="not on Windows: ctypes cannot open the program")
+def test_python_stack_for_the_debugger(built: Path) -> None:
+    """What a debugger calls; here called from C while a Python error is being handled."""
+    code = ("import ctypes\ndef outer(): ctypes.CDLL(None).python_stack()\n"
+            "try: 1 / 0\nexcept ZeroDivisionError: outer()\nprint('went on')")
+    proc = _interpreter(built, "-c", code)
+    assert proc.returncode == 0 and "went on" in proc.stdout, proc.stdout + proc.stderr
+    assert "in outer" in proc.stderr, proc.stderr
+
+
+@pytest.fixture(scope="session")
+def header_only(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Include paths of an INTERFACE target, an unannotated header that cannot compile,
     and Debug and Release modules side by side."""
-    run_cmake(ROOT / "tests" / "e2e" / "header_only", tmp_path, "Ninja Multi-Config",
-           ("Debug", "Release"))
+    build = tmp_path_factory.mktemp("header only")  # and a space in the path
+    run_cmake(ROOT / "tests" / "e2e" / "header_only", build, "Ninja Multi-Config",
+              ("Debug", "Release"))
+    return build
+
+
+@pytest.mark.parametrize(("config", "expected"), [("Debug", "42 True"), ("Release", "42 False")])
+def test_interface_library_with_two_configurations(
+        header_only: Path, config: str, expected: str) -> None:
     code = "import xsb_hdr; t = xsb_hdr.Thing(); print(t.answer(), t.debug())"
-    for config, expected in (("Debug", "42 True"), ("Release", "42 False")):
-        env = {**os.environ, "PYTHONPATH": str(tmp_path / "xsigma_bind" / "python" / config)}
-        proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True,
-                              text=True, timeout=120, check=False)
-        assert proc.stdout.strip() == expected, proc.stdout + proc.stderr
+    env = {**os.environ, "PYTHONPATH": str(header_only / "xsigma_bind" / "python" / config)}
+    proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True,
+                          text=True, timeout=120, check=False)
+    assert proc.stdout.strip() == expected, proc.stdout + proc.stderr
+    proc = _interpreter(header_only / config, "-c", code, name="hdrpython")
+    assert proc.stdout.strip() == expected, proc.stdout + proc.stderr
+
+
+def _debugger() -> list[str] | None:
+    """Stop at the first C++ throw, then print the Python and the C++ stack."""
+    gdb, lldb = shutil.which("gdb"), shutil.which("lldb")
+    if gdb:
+        steps = ("set breakpoint pending on", "catch throw", "run", "call python_stack()", "bt")
+        return [gdb, "--batch", "-nx", *(a for s in steps for a in ("-ex", s)), "--args"]
+    if lldb:
+        steps = ("breakpoint set -E c++", "run", "expr python_stack()", "bt")
+        return [lldb, "--batch", "--no-lldbinit", *(a for s in steps for a in ("-o", s)), "--"]
+    return None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="not on Windows: no debugger to run from a script")
+def test_debugger_stops_where_the_library_throws(header_only: Path, tmp_path: Path) -> None:
+    """What docs/debugging.md promises: the C++ line that throws, and the script line."""
+    debugger = _debugger()
+    if debugger is None:
+        pytest.skip("gdb or lldb is needed")
+    script = tmp_path / "script.py"
+    script.write_text("import xsb_hdr\n\ndef call_library():\n    xsb_hdr.Thing().fail(-1)\n\n"
+                      "call_library()\n", encoding="utf-8")
+    header = ROOT / "tests" / "e2e" / "header_only" / "include" / "hdr" / "hdr.h"
+    line = 1 + next(i for i, text in enumerate(header.read_text(encoding="utf-8").splitlines())
+                    if "throw std::out_of_range" in text)
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    proc = subprocess.run([*debugger, str(header_only / "Debug" / "hdrpython"), str(script)],
+                          env={**env, "DEBUGINFOD_URLS": ""}, stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, timeout=300, check=False)
+    output = proc.stdout + proc.stderr
+    assert "line 4 in call_library" in output, output
+    assert f"hdr.h:{line}" in output, output

@@ -64,6 +64,10 @@ class Config:
     def distribution(self) -> str:
         return self.package.replace(".", "-").replace("_", "-")
 
+    @property
+    def interpreter(self) -> str:
+        return f"{self.target.lower()}python"
+
 
 # ---------------------------------------------------------------------- inference
 #: Namespaces that never name a library's public API.

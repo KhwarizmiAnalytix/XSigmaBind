@@ -47,6 +47,7 @@ xsigma_bind = [
     "cmake/*.cmake",
     "model/schema/*.json",
     "backends/python/templates/*.j2",
+    "backends/python/runtime/*.cpp",
     "backends/capi/runtime/*.h",
     "backends/java/runtime/*.java",
     "backends/excel/runtime/*",

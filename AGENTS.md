@@ -26,4 +26,5 @@ status and deviations are in `README.md` and `docs/decisions/`.
 - Before reporting: `python -m pytest`,
   `python -m mypy --config-file mypy-strict.ini src tests --exclude '^tests/(fixtures|golden|e2e)/'`,
   `ruff check src tests`. Report which commands ran and anything skipped (the e2e test
-  skips without CMake/Ninja/pybind11, and its Java part without a JDK).
+  skips without CMake/Ninja/pybind11, its Java part without a JDK, and its debugger part
+  without gdb or lldb; `XSIGMA_BIND_NO_SKIP=1` makes a skip fail, as in CI).

@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import functools
+import os
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,19 @@ FIXTURES = ROOT / "tests" / "fixtures"
 DEMO_INCLUDE = FIXTURES / "demo" / "include"
 DEMO_EXTENSIONS = FIXTURES / "demo" / "bindings" / "extensions"
 GOLDEN = ROOT / "tests" / "golden"
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport() -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    """With XSIGMA_BIND_NO_SKIP=1 (CI) a test that lacks a tool fails instead of skipping, so
+    that a broken runner cannot pass. Reasons that start with "not on" are by design."""
+    report = yield
+    if report.skipped and os.environ.get("XSIGMA_BIND_NO_SKIP") == "1":
+        reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else str(report.longrepr)
+        if not reason.removeprefix("Skipped: ").startswith("not on"):
+            report.outcome = "failed"
+            report.longrepr = f"XSIGMA_BIND_NO_SKIP=1, but this test was skipped: {reason}"
+    return report
 
 
 @functools.cache

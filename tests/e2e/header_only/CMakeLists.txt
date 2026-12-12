@@ -11,3 +11,4 @@ target_compile_features(hdr INTERFACE cxx_std_20)
 
 find_package(XsigmaBind REQUIRED)
 xsigma_add_bindings(hdr PREFIX HDR NAMESPACE hdr PACKAGE xsb_hdr)
+xsigma_add_python_interpreter(hdrpython hdr)

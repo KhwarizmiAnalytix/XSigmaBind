@@ -22,6 +22,7 @@ annotated headers ──libclang──► api.json ──backends──► pytho
 | Python backend (pybind11 3.x): value types, handles, enums, overloads, defaults, operators, properties, fields, callbacks, `std::optional`/`vector`/`map`, multiple inheritance, script subclasses (trampolines with `smart_holder`), registry clean-up at exit, `THREADSAFE` GIL release, template aliases, `bindings/extensions/python/` | Done |
 | CMake `xsigma_add_bindings()`, and `xsigma-bind init`, which writes a library's packaging project | Done |
 | DateTime pilot annotations (plan phase 2) | Done in DateTime: macro block, pilot API annotated, `binding_annotations_check` in CMake and Bazel |
+| Interpreter for debugging scripts into C++ (`xsigma_add_python_interpreter()`, like `vtkpython`) | Done; run so far on macOS |
 | C ABI backend: objects shared between libraries, callbacks, script subclasses, errors | Done |
 | Java backend (`java.lang.foreign`): JDK 22 or later, or JDK 21 with `--enable-preview` | Done; run so far on JDK 21, macOS |
 | Excel backend: `.xll` add-in | Done; run so far in a mock Excel, not yet in Excel on Windows |
@@ -101,6 +102,9 @@ it as an installed Python package. Without one, pass `-DBINDINGS_IMPORTS=<dateti
 and for Java `-DBINDINGS_IMPORT_JARS=<datetime.jar>`; `--component java` installs both files.
 Both libraries must be built from the same headers, which is checked.
 
+To step from a failing Python script into the C++, build `datetimepython` and start it in a
+debugger: [docs/debugging.md](docs/debugging.md).
+
 [docs/languages.md](docs/languages.md) describes what the C++ API looks like in each language.
 
 ## Command line
@@ -144,8 +148,10 @@ script subclasses used by C++ after the script drops its reference, C++ worker t
 calling Python overrides, exceptions in both directions, and a clean shutdown while
 Python objects are still registered. The same library, and a second one that uses its
 classes, are checked from C (through ctypes), Java, and a mock Excel (`tests/e2e/mock_excel.py`).
-The test skips when CMake, Ninja or pybind11 are missing, and its Java part without a JDK
-(`JAVA_HOME`).
+The interpreter for debugging is run by itself and under gdb or lldb.
+The test skips when CMake, Ninja or pybind11 are missing, its Java part without a JDK
+(`JAVA_HOME`), and its debugger part without gdb or lldb. CI sets `XSIGMA_BIND_NO_SKIP=1`,
+which turns those skips into failures.
 
 ## Layout
 
@@ -157,13 +163,14 @@ src/xsigma_bind/
   model/                 api.json dataclasses + JSON Schema, naming, resolution, validation,
                          value kinds, Doxygen parsing; lowering.py and excel.py: which
                          functions a language gets
-  backends/python/       pybind11 generator and Jinja2 templates
+  backends/python/       pybind11 generator and Jinja2 templates, runtime/ (the interpreter)
   backends/capi/         C ABI: plan.py (the functions), generator, runtime/ (C and C++)
   backends/java/         Java classes over the C ABI, runtime/ (package io.xsigma.bind)
   backends/excel/        add-in generator, runtime/ (C++)
   backends/planned.py    C# placeholder
   project/               xsigma-bind init
-  cmake/                 XsigmaBindConfig.cmake, xsigma_add_bindings()
+  cmake/                 XsigmaBindConfig.cmake, xsigma_add_bindings(),
+                         xsigma_add_python_interpreter()
 tests/
   fixtures/demo/         small library covering every feature (+ extensions)
   fixtures/invalid/      one header per expected failure
@@ -171,6 +178,7 @@ tests/
   e2e/                   CMake project + checks run against the built module
 docs/annotations.md      reference for library authors
 docs/languages.md        the bindings as seen from each language
+docs/debugging.md        stepping from a Python script into the C++
 docs/decisions/          status of the plan's open decisions
 ```
 

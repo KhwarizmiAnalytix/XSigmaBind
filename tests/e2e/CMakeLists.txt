@@ -55,3 +55,6 @@ xsigma_add_bindings(second
   IMPORTS     "${demo_API_JSON}"
   IMPORT_JARS ${demo_JAR}
   OUTPUT_DIR  "${CMAKE_CURRENT_BINARY_DIR}/second")
+
+# One interpreter for the modules of both libraries.
+xsigma_add_python_interpreter(demopython demo second)
