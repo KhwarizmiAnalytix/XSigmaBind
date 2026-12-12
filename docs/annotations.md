@@ -70,7 +70,7 @@ parse.
 | `PROPERTY` | A getter becomes a property; a matching `set_<name>(x)` makes it writable. |
 | `THREADSAFE` | Safe to call concurrently. Registered thread-safe in Excel; in Python the call runs without the GIL, so C++ worker threads it starts can call script overrides. On a class, it applies to every member. |
 | `VALUE(kind)` | Converted to a native type rather than wrapped (see below). |
-| `EXTENSIBLE` | Scripts may subclass it. Needs a virtual destructor and must not be `final`. More than three pure-virtual methods triggers a warning. |
+| `EXTENSIBLE` | Scripts may subclass it. Needs a virtual destructor and must not be `final`. More than three pure-virtual methods triggers a warning. So does a `noexcept` virtual method: C++ cannot pass on an error raised by the script, so the process ends. |
 
 ## Value kinds
 

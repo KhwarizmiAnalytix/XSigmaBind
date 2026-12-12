@@ -59,6 +59,16 @@ def test_extensible_needs_virtual_destructor() -> None:
     assert any("needs a virtual destructor" in e for e in errors)
 
 
+def test_noexcept_virtual_methods_scripts_can_override() -> None:
+    diags = parse_invalid("extensible_noexcept")
+    assert not _errors(diags)
+    warnings = [d.format() for d in diags if d.severity is Severity.WARNING]
+    assert len(warnings) == 2
+    assert "inv/api.h:6: warning: inv::base::ready is noexcept" in warnings[1]
+    assert "inv/api.h:13: warning: inv::rule::check is noexcept" in warnings[0]
+    assert "remove noexcept, or declare the method final" in warnings[0]
+
+
 def test_excel_overloads_need_names() -> None:
     assert not _errors(parse_invalid("excel_overload"))
     errors = _errors(parse_invalid("excel_overload", ("python", "excel")))

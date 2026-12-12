@@ -15,6 +15,7 @@ from xsigma_bind.diagnostics import Diagnostic, DiagnosticSink
 from xsigma_bind.model import naming
 from xsigma_bind.model.api import Class, Function, Location, Module, TypeIndex, TypeRef
 from xsigma_bind.model.excel import plan_excel
+from xsigma_bind.model.lowering import virtuals
 from xsigma_bind.model.registry import keeps_script_object, registrations
 
 #: Pure-virtual methods beyond which a script subclass becomes tedious to write.
@@ -110,6 +111,13 @@ def _check_extensible(cls: Class, index: TypeIndex, sink: DiagnosticSink) -> Non
             f"({', '.join(pure)}); script subclasses must implement all of them",
             loc.file, loc.line,
             hint="add a C++ adapter base that implements most of them in terms of one or two")
+    for m, owner in virtuals(cls, index):
+        if m.noexcept:
+            sink.warning(
+                f"{owner}::{m.name} is noexcept, but scripts can override it through "
+                f"EXTENSIBLE class {cls.qualname}: an error in the script ends the process",
+                m.location.file, m.location.line,
+                hint="remove noexcept, or declare the method final")
 
 
 def _public_methods(name: str, index: TypeIndex, seen: set[str] | None = None) \
