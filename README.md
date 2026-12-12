@@ -1,5 +1,12 @@
 # XsigmaBind
 
+[![CI](https://github.com/KhwarizmiAnalytix/XSigmaBind/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KhwarizmiAnalytix/XSigmaBind/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+[![Platforms: Linux, macOS, Windows](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](https://github.com/KhwarizmiAnalytix/XSigmaBind/actions/workflows/ci.yml)
+[![License: noncommercial or commercial](https://img.shields.io/badge/license-noncommercial%20%2F%20commercial-blue.svg)](LICENSE)
+
+[Quick start](#install) · [Documentation](docs) · [Issues](https://github.com/KhwarizmiAnalytix/XSigmaBind/issues)
+
 Python, C ABI, C#, Java and Excel bindings for the KhwarizmiAnalytix libraries, generated
 from annotations in the C++ headers. Nothing is written per class and no generated code
 is committed. The design is described in the KhwarizmiAnalytix bindings plan
@@ -200,6 +207,10 @@ docs/languages.md        the bindings as seen from each language
 docs/debugging.md        stepping from a Python script into the C++
 docs/decisions/          status of the plan's open decisions
 ```
+
+## Related projects
+
+- [lint-tool](https://github.com/KhwarizmiAnalytix/lint-tool): linting adapters for lintrunner
 
 ## License
 
