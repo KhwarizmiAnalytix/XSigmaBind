@@ -63,3 +63,18 @@ def test_excel_overloads_need_names() -> None:
     assert not _errors(parse_invalid("excel_overload"))
     errors = _errors(parse_invalid("excel_overload", ("python", "excel")))
     assert len(errors) == 2 and all("Excel has no overloading" in e for e in errors)
+
+
+def test_registry_needs_unregister_for_script_objects() -> None:
+    errors = _errors(parse_invalid("registry_no_unregister"))
+    assert len(errors) == 2
+    assert "inv/api.h:14: error: inv::registry::register_callback can keep objects" in errors[0]
+    assert "inv/api.h:13: error: inv::registry::register_source can keep objects" in errors[1]
+    assert "add `static void unregister_source(const std::string& name);`" in errors[1]
+
+
+def test_ymd_warns_about_a_time_of_day() -> None:
+    diags = parse_invalid("value_time_of_day")
+    assert not _errors(diags)
+    assert any("inv::timestamp carries a time of day, which DEMO_VALUE(ymd) drops"
+               in d.format() for d in diags if d.severity is Severity.WARNING)

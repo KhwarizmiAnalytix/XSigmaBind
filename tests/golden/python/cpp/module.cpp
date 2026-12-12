@@ -21,8 +21,6 @@ void xsb_define_demo__shape_registry(py::module_& m);
 void xsb_declare_demo__vector_d(py::module_& m);
 void xsb_define_demo__vector_d(py::module_& m);
 void xsb_functions_demo__calendar_h(py::module_& m);
-void xsb_functions_demo__date_h(py::module_& m);
-void xsb_functions_demo__demo_export_h(py::module_& m);
 void xsb_functions_demo__point_h(py::module_& m);
 void xsb_functions_demo__shape_h(py::module_& m);
 
@@ -52,8 +50,6 @@ PYBIND11_MODULE(_demo, m)
     xsb_define_demo__vector_d(m);
     // 4. Free functions.
     xsb_functions_demo__calendar_h(m);
-    xsb_functions_demo__date_h(m);
-    xsb_functions_demo__demo_export_h(m);
     xsb_functions_demo__point_h(m);
     xsb_functions_demo__shape_h(m);
 }

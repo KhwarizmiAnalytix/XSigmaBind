@@ -128,7 +128,7 @@ def configure(explicit: str | None = None) -> LibclangInfo:
     if _configured is not None:
         return _configured
 
-    import clang.cindex as ci
+    import clang.cindex as ci  # type: ignore[import-untyped]
 
     library, source = "", "libclang wheel"
     chosen = explicit or os.environ.get(ENV_LIBCLANG, "")

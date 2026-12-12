@@ -15,18 +15,18 @@ and only those the annotations select:
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import clang.cindex as ci
+import clang.cindex as ci  # type: ignore[import-untyped]
 
 from xsigma_bind import WRAP_DEFINE, __version__
 from xsigma_bind import annotations as annot
 from xsigma_bind.diagnostics import BindError, DiagnosticSink
 from xsigma_bind.frontend import flags as flagmod
 from xsigma_bind.frontend import libclang
+from xsigma_bind.frontend.headers import annotated_headers, digest, discover_headers
 from xsigma_bind.frontend.types import TypeMapper, qualname
 from xsigma_bind.model import api
 from xsigma_bind.model.docs import parse_comment
@@ -50,6 +50,7 @@ class ParseOptions:
     module: str
     prefix: str
     include_dirs: list[Path]
+    #: Headers to parse, all of them; empty: the annotated ones under ``include_dirs``.
     headers: list[Path] = field(default_factory=list)
     namespace: str = ""
     package: str = ""
@@ -67,16 +68,6 @@ class ParseResult:
     #: public members are copied into the derived classes during resolution.
     support: dict[str, api.Class]
     diagnostics: DiagnosticSink
-
-
-def discover_headers(include_dirs: list[Path]) -> list[Path]:
-    out: list[Path] = []
-    for root in include_dirs:
-        for dirpath, _dirs, files in os.walk(root):
-            for name in files:
-                if name.endswith((".h", ".hpp", ".hh", ".hxx")):
-                    out.append(Path(dirpath, name).resolve())
-    return sorted(out)
 
 
 def _is_virtual_base(cursor: Any) -> bool:
@@ -162,7 +153,19 @@ class _Parser:
         if not headers:
             self.sink.error("no headers to parse", hint="pass --headers or --include-dir")
             raise BindError(self.sink.errors)
+        # Every public header is recorded, parsed or not: backends write one source per
+        # header, and build systems need that list before anything is parsed.
         self.module.headers = sorted({self.rel_path(h) for h in headers})
+        if len(self.roots) == 1:
+            self.module.headers_digest = digest(self.roots[0], self.module.headers)
+        if not self.opts.headers:
+            headers = annotated_headers(headers, self.opts.prefix)
+            if not headers:
+                self.sink.error(
+                    f"no header under {', '.join(str(r) for r in self.roots)} uses "
+                    f"{self.opts.prefix}_EXPOSE",
+                    hint="annotate the API (docs/annotations.md), or check --include-dir")
+                raise BindError(self.sink.errors)
         source = "".join(f'#include "{h.as_posix()}"\n' for h in headers) + extra
         args = self.build_args()
         index = ci.Index.create()
@@ -492,6 +495,8 @@ class _Parser:
         virtual = bool(kind == "method" and cursor.is_virtual_method())
         if ann.hide and not virtual:
             return None
+        if name == "operator=":
+            return None  # bindings share objects; they never assign them
         if cursor.type.is_function_variadic():
             self.skip(display, "variadic function", cursor)
             return None

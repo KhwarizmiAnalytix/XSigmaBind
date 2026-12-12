@@ -5,13 +5,13 @@ own short record here (context, options, decision, consequences).
 
 | # | Question | Status in this repository |
 |---|---|---|
-| 1 | Java: JDK 22+ (Panama FFM)? | Open; Java backend not started |
-| 2 | Excel: native XLL or Excel-DNA? | Open; Excel backend not started |
+| 1 | Java: JDK 22+ (Panama FFM)? | JDK 22+ with Panama FFM, as recommended; JDK 21 works with preview features enabled |
+| 2 | Excel: native XLL or Excel-DNA? | Native XLL, as recommended, without the Excel SDK: the few types and numbers needed are written out in `xsigma_xll.h` |
 | 3 | Python: pybind11 3.x or nanobind? | Implemented with pybind11 3.x, as recommended (multiple inheritance, `smart_holder`, embedding) |
 | 4 | C#: .NET Framework 4.x support? | Open |
 | 5 | License header for generated code | Open; generated files carry only a "generated, do not edit" line |
 | 6 | Commit `api.json` for API review? | Supported: `xsigma-bind parse … --check` fails when the committed file is stale |
-| 7 | DateTime `day_count` interface and `unregister_*` on registries | Open (DateTime change, plan phase 3) |
+| 7 | DateTime `day_count` interface and `unregister_*` on registries | `unregister_calendar` added to DateTime; the `day_count` interface is open (plan phase 3) |
 | 8 | Python embedded in the Excel XLL? | Open |
 | 9 | C++ worker threads calling script implementations | Allowed: members marked `THREADSAFE` release the GIL so worker threads can call overrides without deadlock |
 
@@ -24,4 +24,17 @@ own short record here (context, options, decision, consequences).
 - **CMake package location.** The CMake files ship inside the Python package
   (`src/xsigma_bind/cmake/`, printed by `xsigma-bind cmake-dir`) rather than a top-level
   `cmake/`, so the CMake code always matches the installed generator.
+- **Static libraries** are allowed (kept for now). A static library is linked into every
+  module that uses it, so each Python module gets its own copy of the library's global
+  state: a calendar registered through `khwarizmi.datetime` is not visible to the C++ code
+  inside another module. Build the library shared when modules must share such state.
+- **Java classes instead of interfaces.** The plan gives every class in a hierarchy an
+  interface. A base class that can itself be constructed, such as Market's
+  `term_index_convention`, cannot be one, and `super(…)` needs a class. So a Java class extends
+  its first base, and `asX()` reaches the others.
+- **Excel calls C++ directly**, not through the C ABI: there is no second runtime between them.
+  Only the object model is shared.
+- **Excel overloads** that only add parameters at the end become one function, so far fewer
+  need an `EXCEL("…")` name.
+- **One add-in per library.** With static libraries, objects cannot pass between add-ins.
 - **`THREADSAFE`** also controls GIL release in Python (decision 9 above).

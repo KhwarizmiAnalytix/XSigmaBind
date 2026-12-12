@@ -30,8 +30,11 @@ public:
         if (src.is_none()) { value = demo::date(); return true; }
         if (!PyDateTimeAPI) { PyDateTime_IMPORT; }
         if (!PyDateTimeAPI || !PyDate_Check(src.ptr())) { PyErr_Clear(); return false; }
-        value = demo::date(PyDateTime_GET_YEAR(src.ptr()), PyDateTime_GET_MONTH(src.ptr()),
-                    PyDateTime_GET_DAY(src.ptr()));
+        // datetime.datetime is a datetime.date: refuse it, its time would be lost.
+        if (PyDateTime_Check(src.ptr())) { return false; }
+        const int v = PyDateTime_GET_YEAR(src.ptr()) * 10000 +
+                      PyDateTime_GET_MONTH(src.ptr()) * 100 + PyDateTime_GET_DAY(src.ptr());
+        value = demo::date(v / 10000, v / 100 % 100, v % 100);
         return true;
     }
 
@@ -40,8 +43,8 @@ public:
         if (src.invalid()) { return none().release(); }
         if (!PyDateTimeAPI) { PyDateTime_IMPORT; }
         if (!PyDateTimeAPI) { return handle(); }
-        return PyDate_FromDate(static_cast<int>(src.year()), static_cast<int>(src.month()),
-                               static_cast<int>(src.day()));
+        const int v = static_cast<int>(src.year()) * 10000 + static_cast<int>(src.month()) * 100 + static_cast<int>(src.day());
+        return PyDate_FromDate(v / 10000, v / 100 % 100, v % 100);
     }
 };
 
@@ -55,13 +58,14 @@ public:
     {
         (void)convert;
         if (!isinstance<str>(src)) { return false; }
-        value = demo::tenor::from_string(src.cast<std::string>());
+        const std::string v = src.cast<std::string>();
+        value = demo::tenor::from_string(v);
         return true;
     }
 
     static handle cast(const demo::tenor& src, return_value_policy /*policy*/, handle /*parent*/)
     {
-        return str(src.to_string()).release();
+        return str(std::string(src.to_string())).release();
     }
 };
 

@@ -42,8 +42,6 @@ def _assign_suffixes(functions: list[Function]) -> None:
             continue
         groups.setdefault(fn.exposed_name, []).append(fn)
     for group in groups.values():
-        if len(group) < 2:
-            continue
         used: dict[str, int] = {}
         for fn in group:
             suffix = overload_suffix(fn) + ("_const" if fn.const and any(

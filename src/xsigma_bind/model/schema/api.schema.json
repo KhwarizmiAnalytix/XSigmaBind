@@ -16,6 +16,7 @@
     "schema_version": {"const": 1},
     "generator": {"type": "string"},
     "headers": {"type": "array", "items": {"type": "string"}},
+    "headers_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "imports": {"type": "array", "items": {"type": "string"}},
     "classes": {"type": "array", "items": {"$ref": "#/$defs/class"}},
     "enums": {"type": "array", "items": {"$ref": "#/$defs/enum"}},

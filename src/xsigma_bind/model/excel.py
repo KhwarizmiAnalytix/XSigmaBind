@@ -1,0 +1,214 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 XSigma
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+
+"""Which Excel functions a module gets (plan section 9.10).
+
+Excel has no overloading, no methods and no callbacks, and calculates cells in an order of
+its own. So:
+
+* Names are ``<PREFIX>.<CLASS>.<METHOD>``; a constructor is ``.NEW``; ``EXCEL("...")`` wins.
+* Overloads that only add parameters at the end become one function. Any others need a name.
+* ``.MAKE`` builds a class with public fields from their values.
+* What only changes an object (setters, non-const methods without a result) is left out: the
+  cells that use the object would not know that it changed.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from xsigma_bind.diagnostics import DiagnosticSink
+from xsigma_bind.model import naming
+from xsigma_bind.model.api import (
+    Class,
+    Doc,
+    Field,
+    Function,
+    Location,
+    Module,
+    Param,
+    TypeIndex,
+    TypeRef,
+)
+from xsigma_bind.model.lowering import (
+    arities,
+    crossing_problem,
+    ordered_classes,
+    selected,
+)
+
+MAX_ARGUMENTS = 255
+
+
+@dataclass
+class ExcelFunction:
+    name: str
+    #: "new", "make", "method" (and operators), "static", "function" or "get".
+    kind: str
+    params: list[Param]
+    #: Number of arguments -> the C++ overload that takes them.
+    overloads: dict[int, Function] = field(default_factory=dict)
+    cls: Class | None = None
+    member: Field | None = None
+    #: For "make": the fields, in the order of ``params``.
+    fields: list[Field] = field(default_factory=list)
+    threadsafe: bool = False
+    doc: Doc = field(default_factory=Doc)
+    location: Location = field(default_factory=Location)
+
+
+def rank(t: TypeRef) -> int:
+    """0: one cell; 1: a row or column; 2: a table; 9: does not fit on a sheet."""
+    if t.category in ("builtin", "string", "string_view", "enum", "record", "shared_ptr"):
+        return 0
+    inner = [rank(a) for a in t.args]
+    if t.category == "optional":
+        return inner[0]
+    if t.category in ("tuple", "pair"):
+        return 1 if not any(inner) else 9
+    if t.category in ("vector", "span"):
+        return inner[0] + 1 if inner[0] < 2 else 9
+    if t.category in ("map", "unordered_map"):
+        return 2 if inner[0] == 0 and inner[1] < 2 else 9
+    return 9
+
+
+def _problem(t: TypeRef, result: bool, index: TypeIndex) -> str:
+    if t.category == "void":
+        return ""
+    if t.category == "function":
+        return "a cell cannot hold a function"
+    if t.category == "span" and not t.args[0].const:
+        return "the caller would not see changes made through the span"
+    return crossing_problem(t, result, index) or (
+        "it does not fit in rows and columns" if rank(t) > 2 else "")
+
+
+class _Planner:
+    def __init__(self, module: Module, index: TypeIndex, sink: DiagnosticSink) -> None:
+        self.module = module
+        self.index = index
+        self.sink = sink
+        self.prefix = (module.excel_prefix or module.prefix).upper()
+        self.functions: list[ExcelFunction] = []
+        #: What was left out, and why.
+        self.notes: list[str] = []
+
+    def usable(self, fn: Function, owner: str) -> bool:
+        if fn.override_only or not selected(fn.only, "excel"):
+            return False
+        if fn.kind == "operator" and not fn.const:
+            return False
+        if fn.kind == "method" and not fn.const and fn.returns.category == "void":
+            return False
+        types = [(p.type, False) for p in fn.params]
+        if fn.kind != "constructor":
+            types.append((fn.returns, True))
+        for t, result in types:
+            why = _problem(t, result, self.index)
+            if why:
+                self.notes.append(f"{fn.location.file}:{fn.location.line}: {owner}::{fn.name} has "
+                                  f"no Excel function: {t.cpp}: {why}")
+                return False
+        return True
+
+    def merge(self, name: str, kind: str, fns: list[Function], cls: Class | None) -> None:
+        """One function for overloads that only add parameters; else an error."""
+        fns = sorted(fns, key=lambda f: (-len(f.params), not f.const))
+        longest = fns[0]
+        wanted = [p.type.cpp for p in longest.params]
+        overloads: dict[int, Function] = {}
+        for fn in fns:
+            types = [p.type.cpp for p in fn.params]
+            twin = types == wanted and fn.name == longest.name \
+                and fn.const != longest.const  # the non-const version
+            if types != wanted[:len(types)] or (
+                    not twin and any(n in overloads for n in arities(fn))):
+                for f in fns:
+                    self.sink.error(
+                        f"{cls.qualname if cls else self.module.namespace}::{f.name} is overloaded; "
+                        "Excel has no overloading", f.location.file, f.location.line,
+                        hint=f"give each overload a name with {self.module.prefix}_EXCEL(\"...\")")
+                return
+            if not twin:
+                overloads.update(dict.fromkeys(arities(fn), fn))
+        self.functions.append(ExcelFunction(
+            name, kind, longest.params, dict(sorted(overloads.items())), cls,
+            threadsafe=all(f.threadsafe for f in fns), doc=longest.doc,
+            location=longest.location))
+
+    def group(self, scope: str, fns: list[Function], cls: Class | None) -> None:
+        groups: dict[str, list[Function]] = {}
+        for fn in fns:
+            if not self.usable(fn, cls.qualname if cls else self.module.namespace):
+                continue
+            name = fn.exposed_name
+            if fn.kind == "constructor":
+                name = "new"
+            elif naming.operator_symbol(fn.name):
+                name = naming.operator_name(fn.name, len(fn.params) + (cls is not None))
+                if not name:
+                    continue
+            groups.setdefault(fn.excel or f"{scope}.{name}".upper(), []).append(fn)
+        for name, group in groups.items():
+            kind = {"constructor": "new", "operator": "method"}.get(group[0].kind, group[0].kind)
+            self.merge(name, kind, group, cls)
+
+    def add_class(self, cls: Class) -> None:
+        scope = f"{self.prefix}.{cls.exposed_name}"
+        instances = cls.in_hierarchy or any(m.kind != "static" for m in cls.methods) \
+            or any(not f.static for f in cls.fields)
+        if not cls.abstract and instances:  # else there is nothing to do with an object
+            self.group(scope, [c for c in cls.constructors if c.access == "public"], cls)
+        self.group(scope, cls.methods, cls)
+        for f in cls.fields:
+            if not selected(f.only, "excel"):
+                continue
+            why = _problem(f.type, True, self.index)
+            if why:
+                self.notes.append(f"{f.location.file}:{f.location.line}: {cls.qualname}::{f.name} "
+                                  f"has no Excel function: {f.type.cpp}: {why}")
+                continue
+            name = naming.strip_member_suffix(f.exposed_name)
+            self.functions.append(ExcelFunction(f"{scope}.{name}".upper(), "get", [], {}, cls, f,
+                                                doc=f.doc, location=f.location))
+        self.add_make(cls, scope)
+
+    def add_make(self, cls: Class, scope: str) -> None:
+        lineage = [self.index.classes[a] for a in reversed(cls.ancestors)
+                   if a in self.index.classes]
+        fields = [f for c in [*lineage, cls] for f in c.fields
+                  if not f.static and not f.readonly and selected(f.only, "excel")
+                  and not _problem(f.type, False, self.index)]
+        if cls.abstract or not cls.default_constructible or not fields:
+            return
+        params = [Param(naming.strip_member_suffix(f.exposed_name), f.type, default="") for f in fields]
+        self.functions.append(ExcelFunction(
+            f"{scope}.MAKE".upper(), "make", params, {}, cls, fields=fields,
+            doc=Doc(brief=f"New object: {cls.exposed_name} with these values; the others keep "
+                          "their default.", params={p.name: f.doc.brief for p, f in zip(
+                              params, fields, strict=True) if f.doc.brief}),
+            location=cls.location))
+
+    def run(self) -> None:
+        for cls in ordered_classes(self.module, "excel"):
+            self.add_class(cls)
+        self.group(self.prefix, self.module.functions, None)
+        names: dict[str, ExcelFunction] = {}
+        for fn in self.functions:
+            other = names.setdefault(fn.name.upper(), fn)
+            if other is not fn:
+                self.sink.error(f"two Excel functions would be called {fn.name}", fn.location.file,
+                                fn.location.line,
+                                hint=f'rename one with {self.module.prefix}_EXCEL("...")')
+            if len(fn.params) + (fn.kind in ("method", "get")) > MAX_ARGUMENTS:
+                self.sink.error(f"{fn.name} has more than {MAX_ARGUMENTS} arguments",
+                                fn.location.file, fn.location.line)
+
+
+def plan_excel(module: Module, index: TypeIndex, sink: DiagnosticSink) \
+        -> tuple[list[ExcelFunction], list[str]]:
+    """(the functions, notes about what was left out); problems go to ``sink``."""
+    planner = _Planner(module, index, sink)
+    planner.run()
+    return planner.functions, planner.notes

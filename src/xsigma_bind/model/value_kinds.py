@@ -3,19 +3,21 @@
 
 """``VALUE(kind)`` types: converted to a native type in every language (plan section 2.3).
 
-A kind relies only on members the C++ class already has, so no converter code is
-written by hand. New kinds (e.g. ``money``) are added by a plugin registered under the
-``xsigma_bind.value_kinds`` entry-point group with an object of this shape.
-
-Code snippets use ``{T}`` for the fully qualified C++ type; ``src`` is the
-``pybind11::handle`` (load) or the C++ value (cast).
+A kind says which *wire* type its values travel as and how to convert to and from it in
+C++, using only members the class already has. Each backend knows the native type of each
+wire, so a new kind (e.g. ``isin``, registered by a plugin under the
+``xsigma_bind.value_kinds`` entry-point group) works in every language at once.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from xsigma_bind.model.api import Class, Function, TypeRef
+
+#: Wire type -> the C++ type that holds it. ``date`` is the integer yyyymmdd.
+WIRES = {"date": "int", "string": "std::string", "double": "double"}
 
 INTEGRAL = {"int", "long", "long long", "short", "unsigned int", "unsigned long",
             "unsigned long long", "unsigned short", "std::int32_t", "std::int64_t",
@@ -52,30 +54,31 @@ def has_invalid(cls: Class) -> bool:
 
 
 @dataclass(frozen=True)
-class PythonCaster:
-    #: Type shown in signatures and stubs.
-    type_hint: str
-    #: Body of ``bool load(handle src, bool convert)`` after the None check.
-    load: str
-    #: Body of ``static handle cast(const T& src, ...)`` after the invalid check.
-    cast: str
-    #: Extra ``#include`` lines (angle brackets or quotes included).
-    includes: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
 class ValueKind:
     name: str
     description: str
-    python: PythonCaster
+    #: A key of ``WIRES``.
+    wire: str
+    #: C++ expression building the value: ``{T}`` is the class, ``{v}`` the wire value.
+    to_cpp: str
+    #: C++ expression giving the wire value: ``{v}`` is the object.
+    from_cpp: str
+    #: Members the kind needs that the class lacks.
+    check: Callable[[Class], list[str]] = lambda _cls: []
+    #: State of the class that the wire cannot carry ("" when none).
+    lossy: Callable[[Class], str] = lambda _cls: ""
 
     def missing(self, cls: Class) -> list[str]:
         """Members the kind needs that the class lacks (empty when usable)."""
-        out: list[str] = []
-        if not cls.default_constructible:
-            out.append(f"{cls.name}() default constructor (used as the converter's storage)")
-        out.extend(_KIND_CHECKS[self.name](cls) if self.name in _KIND_CHECKS else [])
-        return out
+        default = [] if cls.default_constructible else [
+            f"{cls.name}() default constructor (used as the converter's storage)"]
+        return [*default, *self.check(cls)]
+
+    def unpack(self, cpp: str, value: str) -> str:
+        return self.to_cpp.replace("{T}", cpp).replace("{v}", value)
+
+    def pack(self, value: str) -> str:
+        return self.from_cpp.replace("{v}", value)
 
 
 def _check_ymd(cls: Class) -> list[str]:
@@ -110,54 +113,33 @@ def _check_real(cls: Class) -> list[str]:
     return out
 
 
-_KIND_CHECKS = {"ymd": _check_ymd, "string": _check_string, "real": _check_real}
-
 YMD = ValueKind(
     name="ymd",
     description="calendar date: datetime.date / LocalDate / DateOnly / Excel serial",
-    python=PythonCaster(
-        type_hint="datetime.date",
-        includes=("<datetime.h>",),
-        load=(
-            "if (!PyDateTimeAPI) { PyDateTime_IMPORT; }\n"
-            "if (!PyDateTimeAPI || !PyDate_Check(src.ptr())) { PyErr_Clear(); return false; }\n"
-            "value = {T}(PyDateTime_GET_YEAR(src.ptr()), PyDateTime_GET_MONTH(src.ptr()),\n"
-            "            PyDateTime_GET_DAY(src.ptr()));\n"
-            "return true;"),
-        cast=(
-            "if (!PyDateTimeAPI) { PyDateTime_IMPORT; }\n"
-            "if (!PyDateTimeAPI) { return handle(); }\n"
-            "return PyDate_FromDate(static_cast<int>(src.year()), static_cast<int>(src.month()),\n"
-            "                       static_cast<int>(src.day()));"),
-    ),
+    wire="date",
+    to_cpp="{T}({v} / 10000, {v} / 100 % 100, {v} % 100)",
+    from_cpp="static_cast<int>({v}.year()) * 10000 + static_cast<int>({v}.month()) * 100 + "
+             "static_cast<int>({v}.day())",
+    check=_check_ymd,
+    lossy=lambda cls: "a time of day" if _accessor(cls, "hour", _is_int) else "",
 )
 
 STRING = ValueKind(
     name="string",
     description="parsed from / printed to text: str / String / string / Excel text",
-    python=PythonCaster(
-        type_hint="str",
-        load=(
-            "if (!isinstance<str>(src)) { return false; }\n"
-            "value = {T}::from_string(src.cast<std::string>());\n"
-            "return true;"),
-        cast="return str(src.to_string()).release();",
-    ),
+    wire="string",
+    to_cpp="{T}::from_string({v})",
+    from_cpp="std::string({v}.to_string())",
+    check=_check_string,
 )
 
 REAL = ValueKind(
     name="real",
     description="wrapped floating-point number: float / double / double / Excel number",
-    python=PythonCaster(
-        type_hint="float",
-        load=(
-            "if (!PyFloat_Check(src.ptr()) && !(convert && PyLong_Check(src.ptr()))) { return false; }\n"
-            "const double raw = PyFloat_AsDouble(src.ptr());\n"
-            "if (raw == -1.0 && PyErr_Occurred()) { PyErr_Clear(); return false; }\n"
-            "value = {T}(raw);\n"
-            "return true;"),
-        cast="return PyFloat_FromDouble(static_cast<double>(src.value()));",
-    ),
+    wire="double",
+    to_cpp="{T}({v})",
+    from_cpp="static_cast<double>({v}.value())",
+    check=_check_real,
 )
 
 BUILTIN_KINDS = {k.name: k for k in (YMD, STRING, REAL)}

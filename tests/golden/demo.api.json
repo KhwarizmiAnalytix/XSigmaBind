@@ -11,6 +11,7 @@
     "demo/point.h",
     "demo/shape.h"
   ],
+  "headers_digest": "34f42bf8868b7459cd4efb805047aa773f4ffba81e0ea4f730fa50686a1e6c33",
   "classes": [
     {
       "qualname": "demo::circle",
@@ -52,6 +53,7 @@
               "default_spelling": "color_enum::BLUE"
             }
           ],
+          "overload_suffix": "double_color_enum",
           "location": {
             "file": "demo/shape.h",
             "line": 57
@@ -69,6 +71,7 @@
           },
           "const": true,
           "virtual": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/shape.h",
             "line": 59
@@ -84,6 +87,7 @@
           },
           "const": true,
           "virtual": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/shape.h",
             "line": 60
@@ -99,6 +103,7 @@
           },
           "const": true,
           "noexcept": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/shape.h",
             "line": 61
@@ -126,6 +131,7 @@
           },
           "const": true,
           "noexcept": true,
+          "overload_suffix": "circle",
           "location": {
             "file": "demo/shape.h",
             "line": 62
@@ -211,6 +217,7 @@
           },
           "const": true,
           "noexcept": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/date.h",
             "line": 18
@@ -226,6 +233,7 @@
           },
           "const": true,
           "noexcept": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/date.h",
             "line": 19
@@ -241,6 +249,7 @@
           },
           "const": true,
           "noexcept": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/date.h",
             "line": 20
@@ -256,6 +265,7 @@
           },
           "const": true,
           "noexcept": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/date.h",
             "line": 21
@@ -271,6 +281,7 @@
           },
           "const": true,
           "noexcept": true,
+          "overload_suffix": "void",
           "doc": {
             "brief": "0 = Monday ... 6 = Sunday."
           },
@@ -298,6 +309,7 @@
             "name": "demo::date"
           },
           "const": true,
+          "overload_suffix": "int",
           "location": {
             "file": "demo/date.h",
             "line": 24
@@ -337,6 +349,7 @@
           "name": "exchange_calendar",
           "exposed_name": "__init__",
           "kind": "constructor",
+          "overload_suffix": "void",
           "location": {
             "file": "demo/calendar.h",
             "line": 38
@@ -366,6 +379,7 @@
           },
           "const": true,
           "virtual": true,
+          "overload_suffix": "date",
           "location": {
             "file": "demo/calendar.h",
             "line": 40
@@ -393,6 +407,7 @@
           },
           "const": true,
           "virtual": true,
+          "overload_suffix": "date",
           "location": {
             "file": "demo/calendar.h",
             "line": 41
@@ -419,6 +434,7 @@
             "cpp": "bool"
           },
           "const": true,
+          "overload_suffix": "date",
           "location": {
             "file": "demo/calendar.h",
             "line": 42
@@ -434,6 +450,7 @@
           },
           "const": true,
           "inherited_from": "demo::named_base",
+          "overload_suffix": "void",
           "location": {
             "file": "demo/calendar.h",
             "line": 28
@@ -471,6 +488,7 @@
           "name": "holiday_source",
           "exposed_name": "__init__",
           "kind": "constructor",
+          "overload_suffix": "void",
           "location": {
             "file": "demo/calendar.h",
             "line": 10
@@ -501,6 +519,7 @@
           "const": true,
           "virtual": true,
           "pure": true,
+          "overload_suffix": "date",
           "location": {
             "file": "demo/calendar.h",
             "line": 14
@@ -580,6 +599,7 @@
             "name": "demo::point"
           },
           "const": true,
+          "overload_suffix": "point",
           "location": {
             "file": "demo/point.h",
             "line": 20
@@ -595,6 +615,7 @@
             "name": "demo::point"
           },
           "const": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/point.h",
             "line": 21
@@ -621,6 +642,7 @@
             "cpp": "bool"
           },
           "const": true,
+          "overload_suffix": "point",
           "location": {
             "file": "demo/point.h",
             "line": 22
@@ -635,6 +657,7 @@
             "cpp": "std::string"
           },
           "const": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/point.h",
             "line": 23
@@ -690,6 +713,7 @@
             "cpp": "demo::point",
             "name": "demo::point"
           },
+          "overload_suffix": "void",
           "location": {
             "file": "demo/point.h",
             "line": 27
@@ -785,6 +809,7 @@
           "const": true,
           "virtual": true,
           "pure": true,
+          "overload_suffix": "void",
           "doc": {
             "brief": "Area of the shape."
           },
@@ -803,6 +828,7 @@
           },
           "const": true,
           "virtual": true,
+          "overload_suffix": "void",
           "doc": {
             "brief": "Human-readable name."
           },
@@ -822,6 +848,7 @@
           "const": true,
           "noexcept": true,
           "virtual": true,
+          "overload_suffix": "void",
           "doc": {
             "brief": "Number of sides (0 for curves)."
           },
@@ -850,6 +877,7 @@
             "cpp": "double"
           },
           "const": true,
+          "overload_suffix": "double",
           "doc": {
             "brief": "Area multiplied by a factor; calls the virtual area() from C++.",
             "params": {
@@ -873,6 +901,7 @@
           "const": true,
           "noexcept": true,
           "property": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/shape.h",
             "line": 43
@@ -893,6 +922,7 @@
             }
           ],
           "noexcept": true,
+          "overload_suffix": "color_enum",
           "location": {
             "file": "demo/shape.h",
             "line": 44
@@ -920,6 +950,7 @@
           "name": "shape_registry",
           "exposed_name": "__init__",
           "kind": "constructor",
+          "overload_suffix": "void",
           "location": {
             "file": "demo/shape.h",
             "line": 71
@@ -957,6 +988,7 @@
               }
             }
           ],
+          "overload_suffix": "string_shared_ptr_shape",
           "location": {
             "file": "demo/shape.h",
             "line": 74
@@ -977,6 +1009,7 @@
               }
             }
           ],
+          "overload_suffix": "string",
           "location": {
             "file": "demo/shape.h",
             "line": 75
@@ -1001,6 +1034,7 @@
             "category": "builtin",
             "cpp": "bool"
           },
+          "overload_suffix": "string",
           "location": {
             "file": "demo/shape.h",
             "line": 76
@@ -1033,6 +1067,7 @@
               }
             ]
           },
+          "overload_suffix": "string",
           "location": {
             "file": "demo/shape.h",
             "line": 77
@@ -1052,6 +1087,7 @@
               }
             ]
           },
+          "overload_suffix": "void",
           "location": {
             "file": "demo/shape.h",
             "line": 78
@@ -1065,6 +1101,7 @@
             "category": "builtin",
             "cpp": "double"
           },
+          "overload_suffix": "void",
           "doc": {
             "brief": "Sum of the areas of every registered shape (calls into scripts)."
           },
@@ -1091,6 +1128,7 @@
             "cpp": "double"
           },
           "threadsafe": true,
+          "overload_suffix": "int",
           "doc": {
             "brief": "Same sum, computed on threads C++ worker threads (THREADSAFE: no GIL held)."
           },
@@ -1173,6 +1211,7 @@
             "cpp": "demo::tenor",
             "name": "demo::tenor"
           },
+          "overload_suffix": "string",
           "doc": {
             "brief": "Raises: std::invalid_argument on malformed text."
           },
@@ -1190,6 +1229,7 @@
             "cpp": "std::string"
           },
           "const": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/date.h",
             "line": 41
@@ -1205,6 +1245,7 @@
           },
           "const": true,
           "noexcept": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/date.h",
             "line": 42
@@ -1220,6 +1261,7 @@
           },
           "const": true,
           "noexcept": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/date.h",
             "line": 43
@@ -1292,6 +1334,7 @@
           },
           "const": true,
           "noexcept": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/point.h",
             "line": 38
@@ -1315,6 +1358,7 @@
             "cpp": "double"
           },
           "const": true,
+          "overload_suffix": "size_t",
           "location": {
             "file": "demo/point.h",
             "line": 39
@@ -1340,6 +1384,7 @@
               }
             }
           ],
+          "overload_suffix": "size_t_double",
           "location": {
             "file": "demo/point.h",
             "line": 40
@@ -1354,6 +1399,7 @@
             "cpp": "double"
           },
           "const": true,
+          "overload_suffix": "void",
           "location": {
             "file": "demo/point.h",
             "line": 41
@@ -1379,6 +1425,7 @@
           "name": "weekend_rule",
           "exposed_name": "__init__",
           "kind": "constructor",
+          "overload_suffix": "void",
           "location": {
             "file": "demo/calendar.h",
             "line": 17
@@ -1409,6 +1456,7 @@
           "const": true,
           "virtual": true,
           "pure": true,
+          "overload_suffix": "date",
           "location": {
             "file": "demo/calendar.h",
             "line": 21
@@ -1488,6 +1536,7 @@
         "category": "builtin",
         "cpp": "double"
       },
+      "overload_suffix": "function_double_double_double",
       "qualname": "demo::apply_twice",
       "doc": {
         "brief": "f(f(x)): exercises std::function callbacks from scripts."
@@ -1527,6 +1576,7 @@
         "category": "builtin",
         "cpp": "bool"
       },
+      "overload_suffix": "holiday_source_date",
       "qualname": "demo::check_holiday",
       "doc": {
         "brief": "Takes a base-class reference: any derived object (C++ or script) is accepted."
@@ -1557,6 +1607,7 @@
         "cpp": "demo::tenor",
         "name": "demo::tenor"
       },
+      "overload_suffix": "tenor",
       "qualname": "demo::double_tenor",
       "doc": {
         "brief": "Doubles the count of a tenor (\"3M\" -> \"6M\")."
@@ -1608,6 +1659,7 @@
           }
         ]
       },
+      "overload_suffix": "date_optional_int",
       "qualname": "demo::next_weekday",
       "doc": {
         "brief": "The next weekday after d, shifted by lag extra days when given."
@@ -1650,6 +1702,7 @@
         "category": "builtin",
         "cpp": "double"
       },
+      "overload_suffix": "vector_shared_ptr_shape",
       "qualname": "demo::total_area",
       "doc": {
         "brief": "Sum of the areas of shapes."

@@ -39,24 +39,7 @@ class _Planned:
         raise self._fail()
 
 
-class CApiBackend(_Planned):
-    name = "capi"
-    phase = "6"
-
-
 class CSharpBackend(_Planned):
     name = "csharp"
     phase = "7"
-    depends = "the C ABI"
-
-
-class JavaBackend(_Planned):
-    name = "java"
-    phase = "8"
-    depends = "the C ABI"
-
-
-class ExcelBackend(_Planned):
-    name = "excel"
-    phase = "9"
     depends = "the C ABI"

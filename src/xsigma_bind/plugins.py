@@ -8,7 +8,6 @@ Entry-point group          Object                                       Example
 =========================  ===========================================  ====================
 ``xsigma_bind.backends``     class implementing ``backends.Backend``        R, MATLAB, WASM
 ``xsigma_bind.value_kinds``  ``model.value_kinds.ValueKind`` instance       ``money``
-``xsigma_bind.type_mappers`` object with ``name`` and ``accepts(TypeRef)``  LinearAlgebra matrix
 ``xsigma_bind.validators``   callable ``(Module, TypeIndex) -> [Diagnostic]``  doc-comment policy
 =========================  ===========================================  ====================
 
@@ -22,21 +21,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import cache
 from importlib.metadata import EntryPoint, entry_points
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from xsigma_bind.backends import Backend
     from xsigma_bind.diagnostics import Diagnostic
-    from xsigma_bind.model.api import Module, TypeIndex, TypeRef
+    from xsigma_bind.model.api import Module, TypeIndex
     from xsigma_bind.model.value_kinds import ValueKind
 
-GROUPS = ("backends", "value_kinds", "type_mappers", "validators")
-
-
-class TypeMapper(Protocol):
-    name: str
-
-    def accepts(self, typeref: TypeRef) -> bool: ...
+GROUPS = ("backends", "value_kinds", "validators")
 
 
 Validator = Callable[["Module", "TypeIndex"], "list[Diagnostic]"]
@@ -47,12 +40,10 @@ def _entry_points(group: str) -> list[EntryPoint]:
 
 
 def _builtin_backends() -> dict[str, type[Backend]]:
-    from xsigma_bind.backends.planned import (
-        CApiBackend,
-        CSharpBackend,
-        ExcelBackend,
-        JavaBackend,
-    )
+    from xsigma_bind.backends.capi import CApiBackend
+    from xsigma_bind.backends.excel import ExcelBackend
+    from xsigma_bind.backends.java import JavaBackend
+    from xsigma_bind.backends.planned import CSharpBackend
     from xsigma_bind.backends.python import PythonBackend
 
     return {"python": PythonBackend, "capi": CApiBackend, "csharp": CSharpBackend,
@@ -78,11 +69,6 @@ def value_kinds() -> dict[str, ValueKind]:
 
 
 @cache
-def type_mappers() -> list[TypeMapper]:
-    return [ep.load() for ep in _entry_points("type_mappers")]
-
-
-@cache
 def validators() -> list[Validator]:
     return [ep.load() for ep in _entry_points("validators")]
 
@@ -92,6 +78,5 @@ def describe() -> dict[str, list[str]]:
     return {
         "backends": sorted(backends()),
         "value_kinds": sorted(value_kinds()),
-        "type_mappers": [m.name for m in type_mappers()],
         "validators": [getattr(v, "__name__", repr(v)) for v in validators()],
     }

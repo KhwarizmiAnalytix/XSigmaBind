@@ -14,7 +14,7 @@ from xsigma_bind.cli import main
 def test_info_runs(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["info"]) == 0
     out = capsys.readouterr().out
-    assert "backends" in out and "python" in out and "capi (planned)" in out
+    assert "backends" in out and "python" in out and "capi" in out and "csharp (planned)" in out
 
 
 def test_outputs_lists_one_source_per_header(capsys: pytest.CaptureFixture[str]) -> None:
@@ -39,6 +39,6 @@ def test_parse_check_generate(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert main(["generate", "--model", str(api), "--lang", "python",
                  "--out", str(tmp_path / "out")]) == 0
     assert (tmp_path / "out" / "cpp" / "module.cpp").is_file()
-    assert main(["generate", "--model", str(api), "--lang", "java",
-                 "--out", str(tmp_path / "java")]) == 1
-    assert "not implemented yet (plan phase 8" in capsys.readouterr().err
+    assert main(["generate", "--model", str(api), "--lang", "csharp",
+                 "--out", str(tmp_path / "cs")]) == 1
+    assert "not implemented yet (plan phase 7" in capsys.readouterr().err

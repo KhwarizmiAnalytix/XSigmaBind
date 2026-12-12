@@ -1,0 +1,88 @@
+# {{ marker }} from xsigma-bind.toml. Do not edit.
+#
+# Language bindings of {{ c.target }}, built and packaged on their own:
+{% if "python" in c.languages %}
+#   pip wheel ./bindings --no-deps -w dist
+{% endif %}
+{% if "capi" in c.languages %}
+#   cmake -S bindings -B build -DCMAKE_BUILD_TYPE=Release
+#   cmake --build build --target {{ c.target }}_capi
+#   cmake --install build --component capi --prefix dist
+{% endif %}
+{% if "java" in c.languages %}
+#   cmake -S bindings -B build -DCMAKE_BUILD_TYPE=Release   (JAVA_HOME: JDK 22 or later)
+#   cmake --build build --target {{ c.target }}_java
+#   cmake --install build --component java --prefix dist
+{% endif %}
+{% if "excel" in c.languages %}
+#   cmake -S bindings -B build -A x64   (Windows)
+#   cmake --build build --config Release --target {{ c.target }}_excel
+#   cmake --install build --config Release --component excel --prefix dist
+{% endif %}
+cmake_minimum_required(VERSION 3.20)
+project({{ c.target }}Bindings VERSION {{ c.version }} LANGUAGES C CXX)
+
+# The library and its C++ dependencies are linked into the module, so the package has no
+# shared library to find at run time.
+set(BUILD_SHARED_LIBS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+{% for name, value in c.cmake.items() %}
+{% if value is boolean %}
+set({{ name }} {{ "ON" if value else "OFF" }} CACHE BOOL "")
+{% else %}
+set({{ name }} "{{ value }}" CACHE STRING "")
+{% endif %}
+{% endfor %}
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module)
+if(NOT XsigmaBind_DIR)
+  execute_process(COMMAND "${Python3_EXECUTABLE}" -m xsigma_bind cmake-dir
+                  OUTPUT_VARIABLE _xsigma_bind_dir OUTPUT_STRIP_TRAILING_WHITESPACE
+                  RESULT_VARIABLE _xsigma_bind_rc)
+  if(NOT _xsigma_bind_rc EQUAL 0)
+    message(FATAL_ERROR "xsigma-bind is not installed for ${Python3_EXECUTABLE}")
+  endif()
+  set(XsigmaBind_DIR "${_xsigma_bind_dir}")
+endif()
+find_package(XsigmaBind 0.1 REQUIRED)
+
+get_filename_component(_library_dir "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+add_subdirectory("${_library_dir}" library)
+
+set(BINDINGS_LANGUAGES "{{ c.languages | join(";") }}" CACHE STRING "Languages to build")
+{% if c.dependencies %}
+# Installed Python packages, or the api.json files of the libraries they come from.
+set(BINDINGS_IMPORTS "{{ c.dependencies | join(";") }}" CACHE STRING "Models of the dependencies")
+{% if "java" in c.languages %}
+set(BINDINGS_IMPORT_JARS "" CACHE STRING "Jars of the dependencies")
+{% endif %}
+{% endif %}
+set(_extensions)
+if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/extensions")
+  set(_extensions EXTENSIONS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/extensions")
+endif()
+xsigma_add_bindings({{ c.target }}
+  PREFIX      {{ c.prefix }}
+  NAMESPACE   {{ c.namespace }}
+  PACKAGE     {{ c.package }}
+  VERSION     {{ c.version }}
+  INCLUDE_DIR {% for dir in c.include %}"${_library_dir}/{{ dir }}"{{ " " if not loop.last }}{% endfor %}
+
+{% if c.dependencies %}
+  IMPORTS     ${BINDINGS_IMPORTS}
+{% if "java" in c.languages %}
+  IMPORT_JARS ${BINDINGS_IMPORT_JARS}
+{% endif %}
+{% endif %}
+{% if c.excel_prefix %}
+  EXCEL_PREFIX {{ c.excel_prefix }}
+{% endif %}
+  LANGUAGES   ${BINDINGS_LANGUAGES}
+  ${_extensions}
+  INSTALL)
+
+# The library's licence travels with the package.
+if(SKBUILD AND EXISTS "${_library_dir}/LICENSE")
+  install(FILES "${_library_dir}/LICENSE" DESTINATION "${SKBUILD_METADATA_DIR}/licenses"
+          COMPONENT python)
+endif()

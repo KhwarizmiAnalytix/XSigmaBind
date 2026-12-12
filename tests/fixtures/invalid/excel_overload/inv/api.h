@@ -4,6 +4,6 @@ namespace inv {
 class DEMO_EXPOSE calc {
 public:
     double f(double x) const;
-    double f(double x, double y) const;
+    double f(int n, double y) const;
 };
 }

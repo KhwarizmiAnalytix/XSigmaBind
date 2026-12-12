@@ -7,10 +7,10 @@ is committed. The design is described in the KhwarizmiAnalytix bindings plan
 calls `kx-bind`. Plan sections (§) and phases cited in the code and docs refer to it.
 
 ```
-annotated headers ──libclang──► api.json ──backends──► pybind11 module   (implemented)
-  (DATETIME_EXPOSE, …)          (language-              C ABI shim        (phase 6)
-                                 independent             C# / Java / XLL   (phases 7–9)
-                                 API model)
+annotated headers ──libclang──► api.json ──backends──► python   pybind11 module, wheel
+  (DATETIME_EXPOSE, …)          (language-              capi     C ABI library and header
+                                 independent            java     jar, over the C ABI
+                                 API model)             excel    native add-in (.xll)
 ```
 
 ## Status
@@ -20,10 +20,13 @@ annotated headers ──libclang──► api.json ──backends──► pybin
 | Annotation vocabulary (`xsigma:*`), front-end, `api.json` schema v1 | Done |
 | Validation: unbound types, `auto` returns, value-kind members, multiple-inheritance name conflicts, non-virtual diamonds, `EXTENSIBLE` rules, Excel overload names | Done |
 | Python backend (pybind11 3.x): value types, handles, enums, overloads, defaults, operators, properties, fields, callbacks, `std::optional`/`vector`/`map`, multiple inheritance, script subclasses (trampolines with `smart_holder`), registry clean-up at exit, `THREADSAFE` GIL release, template aliases, `bindings/extensions/python/` | Done |
-| CMake `xsigma_add_bindings()` | Done (Python) |
+| CMake `xsigma_add_bindings()`, and `xsigma-bind init`, which writes a library's packaging project | Done |
 | DateTime pilot annotations (plan phase 2) | Done in DateTime: macro block, pilot API annotated, `binding_annotations_check` in CMake and Bazel |
-| C ABI, C#, Java, Excel backends | Registered as plugins; fail with "not implemented yet (plan phase N)" |
-| Bazel rule, wheel packaging (scikit-build-core / cibuildwheel), `.pyi` stubs | Not started |
+| C ABI backend: objects shared between libraries, callbacks, script subclasses, errors | Done |
+| Java backend (`java.lang.foreign`): JDK 22 or later, or JDK 21 with `--enable-preview` | Done; run so far on JDK 21, macOS |
+| Excel backend: `.xll` add-in | Done; run so far in a mock Excel, not yet in Excel on Windows |
+| C# backend | Fails with "not implemented yet (plan phase 7)" |
+| Bazel rule, wheels for several platforms (cibuildwheel), jars for several platforms, `.pyi` stubs, Maven files | Not started |
 
 ## Install
 
@@ -75,6 +78,31 @@ it finds (`llvm-config`, Homebrew, the Xcode toolchain, `/usr/lib/llvm-*`,
      fix: mark datetime::day_count_context DATETIME_EXPOSE or DATETIME_HIDE the member
    ```
 
+## Package a library
+
+`xsigma-bind init <repo>` writes `<repo>/bindings/`: `xsigma-bind.toml`, which describes the
+library and which you edit, and the `CMakeLists.txt` and `pyproject.toml` generated from it.
+Run it again after editing the first one.
+
+```toml
+languages = ["python", "java", "excel"]   # also: "capi"
+```
+
+```bash
+pip wheel ./bindings --no-deps -w dist                       # Python
+
+cmake -S bindings -B build -DCMAKE_BUILD_TYPE=Release        # Java, Excel, C
+cmake --build build --target DateTime_java                   # or DateTime_excel, DateTime_capi
+cmake --install build --component java --prefix dist         # or excel, capi
+```
+
+A library that uses another one's types names it under `[dependencies]`. The wheel build finds
+it as an installed Python package. Without one, pass `-DBINDINGS_IMPORTS=<datetime.api.json>`,
+and for Java `-DBINDINGS_IMPORT_JARS=<datetime.jar>`; `--component java` installs both files.
+Both libraries must be built from the same headers, which is checked.
+
+[docs/languages.md](docs/languages.md) describes what the C++ API looks like in each language.
+
 ## Command line
 
 ```bash
@@ -94,9 +122,10 @@ directories and definitions), `--compile-commands`, or `-I` / `-D`.
 | Extension | Where |
 |---|---|
 | Methods added to a generated Python class | `bindings/extensions/python/<class>.py` defining `extend(cls)` |
+| Methods added to a generated Java class | `bindings/extensions/java/<Class>Extension.java`, an interface with default methods that the class then implements |
 | C++ code added to a generated Python class | `bindings/extensions/python/<class>.cpp` defining `void xsigma_extend_<class>(pybind11::module_&, pybind11::handle)` |
 | Template overrides (discouraged, warns) | `bindings/templates/python/<template>.j2` |
-| New backend, value kind, type mapper, validator | a pip package with an entry point in `xsigma_bind.backends`, `.value_kinds`, `.type_mappers` or `.validators` |
+| New backend, value kind, validator | a pip package with an entry point in `xsigma_bind.backends`, `.value_kinds` or `.validators` |
 
 The built-in backends and value kinds are registered through the same entry points.
 
@@ -104,36 +133,44 @@ The built-in backends and value kinds are registered through the same entry poin
 
 ```bash
 python -m pytest                          # unit, golden-file and end-to-end tests
-python -m mypy --config-file mypy-strict.ini
+python -m mypy --config-file mypy-strict.ini src tests --exclude '^tests/(fixtures|golden|e2e)/'
 ruff check src tests
-XSIGMA_BIND_UPDATE_GOLDEN=1 python -m pytest tests/test_frontend.py tests/test_python_backend.py
+XSIGMA_BIND_UPDATE_GOLDEN=1 python -m pytest tests/test_frontend.py tests/test_*_backend.py
 ```
 
 The end-to-end test (`tests/test_e2e.py`) builds `tests/fixtures/demo` with CMake and
 Ninja, then imports the generated module in a fresh interpreter. It checks value types,
 script subclasses used by C++ after the script drops its reference, C++ worker threads
 calling Python overrides, exceptions in both directions, and a clean shutdown while
-Python objects are still registered. It skips when CMake, Ninja or pybind11 are
-missing.
+Python objects are still registered. The same library, and a second one that uses its
+classes, are checked from C (through ctypes), Java, and a mock Excel (`tests/e2e/mock_excel.py`).
+The test skips when CMake, Ninja or pybind11 are missing, and its Java part without a JDK
+(`JAVA_HOME`).
 
 ## Layout
 
 ```
 src/xsigma_bind/
-  cli.py                 xsigma-bind parse | generate | check | outputs | info | cmake-dir
+  cli.py                 xsigma-bind parse | generate | check | outputs | init | macros | …
   annotations.py         the xsigma:* vocabulary
   frontend/              libclang discovery, compile flags, AST walk, type mapping
   model/                 api.json dataclasses + JSON Schema, naming, resolution, validation,
-                         value kinds, Doxygen parsing
+                         value kinds, Doxygen parsing; lowering.py and excel.py: which
+                         functions a language gets
   backends/python/       pybind11 generator and Jinja2 templates
-  backends/planned.py    C ABI, C#, Java, Excel placeholders
+  backends/capi/         C ABI: plan.py (the functions), generator, runtime/ (C and C++)
+  backends/java/         Java classes over the C ABI, runtime/ (package io.xsigma.bind)
+  backends/excel/        add-in generator, runtime/ (C++)
+  backends/planned.py    C# placeholder
+  project/               xsigma-bind init
   cmake/                 XsigmaBindConfig.cmake, xsigma_add_bindings()
 tests/
   fixtures/demo/         small library covering every feature (+ extensions)
   fixtures/invalid/      one header per expected failure
-  golden/                expected api.json and generated Python sources
+  golden/                expected api.json and generated sources
   e2e/                   CMake project + checks run against the built module
 docs/annotations.md      reference for library authors
+docs/languages.md        the bindings as seen from each language
 docs/decisions/          status of the plan's open decisions
 ```
 

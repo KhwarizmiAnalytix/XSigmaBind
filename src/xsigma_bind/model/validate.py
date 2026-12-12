@@ -14,21 +14,17 @@ from xsigma_bind import plugins
 from xsigma_bind.diagnostics import Diagnostic, DiagnosticSink
 from xsigma_bind.model import naming
 from xsigma_bind.model.api import Class, Function, Location, Module, TypeIndex, TypeRef
+from xsigma_bind.model.excel import plan_excel
+from xsigma_bind.model.registry import keeps_script_object, registrations
 
 #: Pure-virtual methods beyond which a script subclass becomes tedious to write.
 MAX_PURE_VIRTUALS = 3
-
-
-def _accepted_by_mapper(t: TypeRef) -> bool:
-    return any(m.accepts(t) for m in plugins.type_mappers())
 
 
 def check_type(t: TypeRef, where: str, loc: Location, index: TypeIndex, prefix: str,
                sink: DiagnosticSink) -> None:
     hide = f"{prefix}_HIDE the member"
     for x in t.walk():
-        if _accepted_by_mapper(x):
-            return
         if x.category == "unsupported":
             if x.reason == "auto return type":
                 sink.error(f"{where} has an `auto` return type", loc.file, loc.line,
@@ -77,11 +73,29 @@ def _check_value_class(cls: Class, sink: DiagnosticSink, prefix: str) -> None:
         sink.error(f"{cls.qualname} is {prefix}_VALUE({kind.name}) but lacks: "
                    + "; ".join(missing), cls.location.file, cls.location.line,
                    hint="add the members, or choose another value kind")
+    lost = kind.lossy(cls)
+    if lost:
+        sink.warning(f"{cls.qualname} carries {lost}, which {prefix}_VALUE({kind.name}) drops "
+                     "when C++ returns it to a script", cls.location.file, cls.location.line,
+                     hint="return values without it, or expose the class as a handle")
 
 
-def _check_extensible(cls: Class, sink: DiagnosticSink) -> None:
+def _check_registries(cls: Class, index: TypeIndex, sink: DiagnosticSink, prefix: str) -> None:
+    for r in registrations(cls):
+        fn = r.register
+        if r.unregister is None and keeps_script_object(fn, index):
+            sink.error(
+                f"{cls.qualname}::{fn.name} can keep objects implemented in a script, but "
+                f"there is no un{fn.name} to release them; the process would crash when the "
+                "script runtime shuts down", fn.location.file, fn.location.line,
+                hint=f"add `static void un{fn.name}({fn.params[0].type.cpp} "
+                     f"{fn.params[0].name});`, or {prefix}_HIDE the member")
+
+
+def _check_extensible(cls: Class, index: TypeIndex, sink: DiagnosticSink) -> None:
     loc = cls.location
-    if not cls.has_virtual_destructor:
+    inherited = [index.classes[a] for a in cls.ancestors if a in index.classes]
+    if not any(c.has_virtual_destructor for c in (cls, *inherited)):
         sink.error(f"EXTENSIBLE class {cls.qualname} needs a virtual destructor",
                    loc.file, loc.line, hint=f"add `virtual ~{cls.name}();`")
     if cls.final:
@@ -170,27 +184,6 @@ def _check_diamonds(cls: Class, index: TypeIndex, sink: DiagnosticSink, prefix: 
                      f"non-exposed or non-public base")
 
 
-def _check_excel(module: Module, sink: DiagnosticSink, prefix: str) -> None:
-    def scan(owner: str, fns: list[Function]) -> None:
-        groups: dict[str, list[Function]] = {}
-        for fn in fns:
-            if not fn.override_only and (not fn.only or "excel" in fn.only):
-                groups.setdefault(fn.exposed_name, []).append(fn)
-        for name, group in groups.items():
-            if len(group) > 1:
-                for fn in group:
-                    if not fn.excel:
-                        sink.error(f"{owner}::{fn.name} is overloaded; Excel has no overloading",
-                                   fn.location.file, fn.location.line,
-                                   hint=f"give each overload a name with {prefix}_EXCEL(\"...\")")
-
-    for cls in module.classes:
-        if cls.kind == "handle":
-            scan(cls.qualname, cls.constructors)
-            scan(cls.qualname, cls.methods)
-    scan(module.namespace, module.functions)
-
-
 def validate(module: Module, index: TypeIndex, languages: tuple[str, ...] = ("python",)) \
         -> list[Diagnostic]:
     sink = DiagnosticSink()
@@ -212,13 +205,14 @@ def validate(module: Module, index: TypeIndex, languages: tuple[str, ...] = ("py
         for f in cls.fields:
             check_type(f.type, f"{cls.qualname}::{f.name}", f.location, index, prefix, sink)
         if cls.extensible:
-            _check_extensible(cls, sink)
+            _check_extensible(cls, index, sink)
+        _check_registries(cls, index, sink, prefix)
         _check_name_conflicts(cls, index, sink, prefix)
         _check_diamonds(cls, index, sink, prefix)
     for fn in module.functions:
         _check_function(fn, "", index, prefix, sink)
     if "excel" in languages:
-        _check_excel(module, sink, prefix)
+        plan_excel(module, index, sink)
     for validator in plugins.validators():
         sink.extend(validator(module, index))
     return sink.items

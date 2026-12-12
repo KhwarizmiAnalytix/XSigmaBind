@@ -7,6 +7,8 @@
     xsigma-bind generate --model api.json --lang python --out build/bindings/python
     xsigma-bind check    --model api.json
     xsigma-bind outputs  --lang python --module DateTime --include-dir include
+    xsigma-bind init     path/to/DateTime      # create bindings/, the packaging project
+    xsigma-bind macros   DATETIME              # annotation macros for the export header
     xsigma-bind info
 """
 
@@ -21,6 +23,7 @@ from pathlib import Path
 from xsigma_bind import SCHEMA_VERSION, __version__, plugins
 from xsigma_bind.annotations import LANGUAGES
 from xsigma_bind.diagnostics import BindError, Diagnostic, Severity
+from xsigma_bind.frontend.headers import annotated_headers, digest, discover_headers
 from xsigma_bind.model import io
 from xsigma_bind.model.api import Module, TypeIndex
 
@@ -43,6 +46,21 @@ def _languages(text: str) -> tuple[str, ...]:
 
 def _imports(paths: list[str]) -> list[Module]:
     return [io.load(Path(p)) for p in paths]
+
+
+def _stale_imports(imported: list[Module], flags: list[str]) -> list[Diagnostic]:
+    """Imported modules built from other headers than the ones on the include path."""
+    roots = [Path(f[2:]) for f in flags if f.startswith("-I")]
+    out: list[Diagnostic] = []
+    for mod in imported:
+        root = next((r for r in roots if mod.headers and (r / mod.headers[0]).is_file()), None)
+        if mod.headers_digest and root and digest(root, mod.headers) != mod.headers_digest:
+            out.append(Diagnostic(
+                Severity.ERROR, f"the {mod.name} headers in {root} differ from the ones "
+                f"{mod.package or mod.name} was built from; objects passed between the two "
+                "modules would be corrupted",
+                hint=f"build both against the same {mod.name} sources"))
+    return out
 
 
 def schema_errors(data: object) -> list[str]:
@@ -88,7 +106,7 @@ def cmd_parse(args: argparse.Namespace) -> int:
     imported = _imports(args.imports or [])
     result.module.imports = sorted(m.name for m in imported)
     index = resolve(result.module, result.support, imported)
-    diags = [*result.diagnostics.items, *validate(result.module, index, _languages(args.languages))]
+    diags = [*result.diagnostics.items, *_stale_imports(imported, flags), *validate(result.module, index, _languages(args.languages))]
     _print(diags)
     if any(d.severity is Severity.ERROR for d in diags):
         n = sum(d.severity is Severity.ERROR for d in diags)
@@ -150,8 +168,6 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 def cmd_outputs(args: argparse.Namespace) -> int:
     from xsigma_bind.backends import OutputSpec
-    from xsigma_bind.frontend.parser import discover_headers
-
     roots = [Path(p).resolve() for p in args.include_dir]
     headers = _headers(args) or discover_headers(roots)
     rel: list[str] = []
@@ -171,6 +187,29 @@ def cmd_outputs(args: argparse.Namespace) -> int:
                       extension_files=tuple(ext_files))
     for path in plugins.backends()[args.lang]().outputs(spec):
         print(path)
+    return 0
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    from xsigma_bind import project
+
+    repo = Path(args.repo).resolve()
+    overrides = {k: getattr(args, k) or "" for k in
+                 ("target", "prefix", "namespace", "package", "version")}
+    for path in project.init(repo, overrides, args.force):
+        print(f"wrote {path}")
+    config = project.load(repo / "bindings" / project.CONFIG)
+    roots = [repo / d for d in config.include]
+    if not annotated_headers(discover_headers(roots), config.prefix):
+        print(f"next: no header uses {config.prefix}_EXPOSE yet. Add the output of `xsigma-bind "
+              f"macros {config.prefix}` to the export header and annotate the API.")
+    return 0
+
+
+def cmd_macros(args: argparse.Namespace) -> int:
+    from xsigma_bind.project import macro_block
+
+    print(macro_block(args.prefix), end="")
     return 0
 
 
@@ -211,7 +250,7 @@ def _common_module(p: argparse.ArgumentParser) -> None:
                    help="public include directory (repeatable); only declarations under it "
                         "are read")
     p.add_argument("--headers", nargs="*", help="headers to parse (default: every header "
-                   "under the include directories)")
+                   "under the include directories that uses <PREFIX>_EXPOSE)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -263,6 +302,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lang", required=True)
     p.add_argument("--extensions")
     p.set_defaults(func=cmd_outputs)
+
+    p = sub.add_parser("init", help="create or refresh <repo>/bindings/, the project that "
+                       "builds the packages")
+    p.add_argument("repo", nargs="?", default=".", help="root of the library (default: .)")
+    for name, text in (("target", "CMake library target"), ("prefix", "annotation macro prefix"),
+                       ("namespace", "C++ namespace"), ("package", "Python import name"),
+                       ("version", "library version")):
+        p.add_argument(f"--{name}", help=f"{text} (default: read from the repository)")
+    p.add_argument("--force", action="store_true", help="overwrite files written by hand")
+    p.set_defaults(func=cmd_init)
+
+    p = sub.add_parser("macros", help="print the annotation macros for an export header")
+    p.add_argument("prefix", help="macro prefix, e.g. DATETIME")
+    p.set_defaults(func=cmd_macros)
 
     p = sub.add_parser("info", help="show libclang, plugin and CMake information")
     p.add_argument("--libclang")

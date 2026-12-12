@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-import clang.cindex as ci
+import clang.cindex as ci  # type: ignore[import-untyped]
 
 from xsigma_bind.model.api import TypeRef
 

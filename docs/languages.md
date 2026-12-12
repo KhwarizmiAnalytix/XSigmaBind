@@ -1,0 +1,74 @@
+# The bindings in each language
+
+What an annotated C++ API looks like to the people who use it. How to annotate it is in
+[annotations.md](annotations.md).
+
+| C++ | Python | Java | Excel |
+|---|---|---|---|
+| `bool`, integers, `double` | `bool`, `int`, `float` | `boolean`, `int` or `long`, `double` | `TRUE`/`FALSE`, number |
+| `std::string` | `str` | `String` | text |
+| enum | `enum.Enum` | `enum` | name of the value, in any case |
+| `VALUE(ymd)` | `datetime.date` | `LocalDate` | date (a number; format the cell) |
+| `VALUE(string)`, `VALUE(real)` | `str`, `float` | `String`, `double` | text, number |
+| other exposed class | class | class | text such as `circle:7` |
+| `std::optional<T>`, or a `VALUE` with `invalid()` | `None` when empty | `null` when empty | empty cell in, `#N/A` out |
+| `std::vector<T>` | `list` | `double[]`, `int[]`, `long[]`, else `List<T>` | row or column in, column out |
+| vector of tuples or vectors | `list` | `List<…>` | table |
+| `std::map<K, V>` | `dict` | `Map<K, V>` | table: the key, then the value |
+| `std::pair`, `std::tuple` | `tuple` | `Tuple2` … `Tuple4` | row |
+| `std::function` | callable | lambda | not available |
+| `EXTENSIBLE` class | subclass it | extend it | not available |
+| `std::invalid_argument` | `ValueError` | `IllegalArgumentException` | `#VALUE!` |
+| `std::out_of_range` | `IndexError` | `IndexOutOfBoundsException` | `#VALUE!` |
+| other exceptions | `RuntimeError` | `NativeException` | `#VALUE!` |
+
+## Java
+
+```java
+class Weekdays extends Calendar {                       // an EXTENSIBLE class
+    @Override public boolean isBusinessDay(LocalDate d) { ... }
+    ...
+}
+CalendarRegistry.registerCalendar("MINE", new Weekdays());   // C++ now calls it
+LocalDate next = BusinessDayConvention.fromString("FOLLOWING,MINE").adjust(day);
+```
+
+- It needs JDK 22 or later. A jar built with JDK 21 works on Java 21 only, with
+  `--enable-preview`. Pass `--enable-native-access=ALL-UNNAMED` to avoid a warning.
+- The jar holds the native library of the platform it was built on.
+- The garbage collector frees C++ objects; `close()` frees one at once. An object that C++
+  passes to an overridden method by reference is closed when that method returns.
+- A class extends its first exposed base. `asX()` gives it as its other base `X`.
+- C++ calls overridden methods of `EXTENSIBLE` classes only.
+- An exception thrown in Java code that C++ calls comes out of the C++ call unchanged, unless
+  C++ called it on a thread of its own: then it is a `NativeException` with the same message.
+- Two overloads that differ only in ways Java cannot see (`long` and `size_t`) become one, with
+  a warning.
+- Methods named like one of `Object`'s, or like a keyword, get a final `_`.
+
+## Excel
+
+```
+A1: =DT.DAY_COUNT_FRACTION.NEW("ACT_360")        ->  day_count_fraction:1
+A2: =DT.YEARFRAC(A1, B1, C1)                     ->  0.502777…
+A3: =MARKET.IBOR_INDEX_CONVENTION.MAKE("EUR-EURIBOR", "EUR", "ACT_360", "3M")
+```
+
+- Names are `<PREFIX>.<CLASS>.<METHOD>`, or what `EXCEL("…")` says. The first argument of a
+  method is the cell with the object. An object is accepted wherever one of its bases is:
+  inherited methods are under the name of the base class.
+- `.NEW` calls a constructor. `.MAKE` builds a class that has public fields from their values.
+- After a `#VALUE!`, `=<PREFIX>.LASTERROR()` gives the reason. An error value in an argument is
+  passed on.
+- An object belongs to the cell that made it and is replaced when that cell is calculated
+  again. `=<PREFIX>.HANDLES()` lists them all. Pasting an object as a value therefore breaks it.
+- Functions that only change an object are left out, because Excel would not know to
+  calculate the cells that use it again.
+- Dates follow the 1900 date system. A date with a time of day is refused.
+- Each add-in has its own objects: one made by one add-in cannot be used by another.
+- 64-bit Excel for Windows only. Many companies block add-ins that are not signed.
+
+## C
+
+`<module>_capi.h` documents every function. `xsigma_capi.h` describes how values are passed and
+who releases them. It is meant for other languages' bindings more than for use by hand.

@@ -116,7 +116,8 @@ class Function:
     only: list[str] = field(default_factory=list)
     #: Unexposed base the member was copied from (plan section 4.1 rule 2).
     inherited_from: str | None = None
-    #: Type suffix that makes overloads unique in the C ABI, e.g. "date_date".
+    #: Parameter types, e.g. "date_date". Part of every C ABI name, overloaded or not, so
+    #: adding an overload never renames an existing function.
     overload_suffix: str = ""
     #: For free functions: the fully qualified C++ name.
     qualname: str = ""
@@ -230,6 +231,8 @@ class Module:
     schema_version: int = 1
     generator: str = ""
     headers: list[str] = field(default_factory=list)
+    #: Fingerprint of those headers; an importing module must see the same ones.
+    headers_digest: str = ""
     #: Names of modules whose api.json was imported (their types resolve as imported).
     imports: list[str] = field(default_factory=list)
     classes: list[Class] = field(default_factory=list)

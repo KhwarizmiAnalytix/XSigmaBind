@@ -69,6 +69,23 @@ def operator_word(name: str) -> str:
     return "op_" + _OPERATOR_TOKENS.get(sym or "", "x")
 
 
+#: Method names for languages without operator overloading.
+_OPERATOR_NAMES = {
+    "==": "equal_to", "!=": "not_equal_to", "<": "less_than", "<=": "less_or_equal",
+    ">": "greater_than", ">=": "greater_or_equal", "+": "add", "-": "subtract",
+    "*": "multiply", "/": "divide", "%": "remainder", "+=": "add_assign",
+    "-=": "subtract_assign", "*=": "multiply_assign", "/=": "divide_assign",
+    "[]": "get_item", "()": "call", "<=>": "compare", "!": "not", "~": "invert",
+}
+
+
+def operator_name(name: str, operands: int) -> str:
+    """``operator+`` -> ``add``; with one operand, ``operator-`` -> ``negate``."""
+    sym = operator_symbol(name) or ""
+    unary = {"-": "negate", "+": "plus", "*": "dereference"}
+    return unary[sym] if operands == 1 and sym in unary else _OPERATOR_NAMES.get(sym, "")
+
+
 def identifier(text: str) -> str:
     """A C identifier built from arbitrary text (``datetime::date`` -> ``datetime__date``)."""
     out = re.sub(r"[^0-9A-Za-z_]", "_", text.replace("::", "__"))

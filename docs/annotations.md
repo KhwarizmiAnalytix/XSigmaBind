@@ -65,7 +65,7 @@ parse.
 | `EXPOSE` | Bind this class, enum, free function or template alias. On a class, every public constructor, method, static method, operator, field and nested enum is bound. |
 | `HIDE` | Leave out one public member. Hidden virtual methods are still overridden by the forwarding class, but scripts can't call them. |
 | `NAME("x")` | Language-neutral exposed name; each language then applies its case rule. |
-| `EXCEL("P.X")` | Excel function name. Required on overloads when Excel is a target language. |
+| `EXCEL("P.X")` | Excel function name. Needed on overloads that differ in more than extra parameters at the end, when Excel is a target language. |
 | `ONLY("python,…")` | Bind only for these languages: `python`, `capi`, `csharp`, `java`, `excel`. |
 | `PROPERTY` | A getter becomes a property; a matching `set_<name>(x)` makes it writable. |
 | `THREADSAFE` | Safe to call concurrently. Registered thread-safe in Excel; in Python the call runs without the GIL, so C++ worker threads it starts can call script overrides. On a class, it applies to every member. |
@@ -74,11 +74,15 @@ parse.
 
 ## Value kinds
 
-| Kind | Members used | Python |
+| Kind | Members used | Python ([other languages](languages.md)) |
 |---|---|---|
 | `ymd` | `T()`, `T(int, int, int)`, `int year()`, `int month()`, `int day()` | `datetime.date` |
 | `string` | `T()`, `static T from_string(std::string_view or const std::string&)`, `std::string to_string()` | `str` |
 | `real` | `T()`, `T(double)`, `double value()` | `float` |
+
+`ymd` refuses a `datetime.datetime` argument (`TypeError`), because its time would be lost;
+pass `x.date()`. If the C++ class has an `hour()`, the build warns that a time of day is
+dropped when C++ returns the value.
 
 If the class also has `bool invalid() const`, an invalid value maps to `None`. Missing
 members fail the build and are listed. Plugins can add kinds through
@@ -106,11 +110,20 @@ members fail the build and are listed. Plugins can add kinds through
    named from generated code (a macro, a template parameter, a private member) is kept
    in C++: Python gets one overload per arity and C++ applies the default.
 
+9. A static `register_x(key, …)` that can keep an object implemented in a script (an
+   `EXTENSIBLE` class or a `std::function`) needs a matching `unregister_x(key)`. Without
+   it the process crashes when the interpreter exits with the object still registered.
+
+Only headers that use `<PREFIX>_EXPOSE`, directly or through a macro of the library, are
+parsed, with whatever they include. Back-end headers that can't be compiled on every
+machine (AVX, CUDA) can stay in the public include directory as long as no annotated
+header includes them.
+
 ## Naming
 
 - Classes: `snake_case` becomes `PascalCase` (`day_count_fraction` → `DayCountFraction`).
 - Enums: `X_enum` becomes `X`, or `XType` when that collides with a class name.
-- Python methods keep `snake_case`.
+- Python methods keep `snake_case`; Java methods become `camelCase`; Excel names are upper case.
 - Data members lose their trailing `_` (`holidays_` → `holidays`).
 - Operators map to Python's special methods (`==` → `__eq__`, `+` → `__add__`, unary
   `-` → `__neg__`, `()` → `__call__`). A defaulted `<=>` adds `<`, `<=`, `>` and `>=`.

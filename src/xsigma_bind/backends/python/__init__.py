@@ -7,6 +7,7 @@ Output layout (relative to the output directory)::
 
     cpp/xsigma_bind_casters.h     VALUE-type converters, included by every source
     cpp/<header id>.cpp           one per public header, so they compile in parallel
+                                  (a comment only, if it has nothing to register)
     cpp/module.cpp                PYBIND11_MODULE; registers everything in dependency order
     python/<package>/__init__.py  re-exports the extension, registry clean-up, extensions
 
@@ -32,6 +33,8 @@ from xsigma_bind.diagnostics import BindError, Diagnostic, Severity
 from xsigma_bind.model import naming
 from xsigma_bind.model.api import Class, Enum, Function, Module, TypeIndex, TypeRef
 from xsigma_bind.model.docs import docstring
+from xsigma_bind.model.lowering import arities, ordered_classes, selected, virtuals
+from xsigma_bind.model.registry import registrations
 from xsigma_bind.model.value_kinds import has_invalid
 
 TEMPLATES = Path(__file__).parent / "templates"
@@ -53,7 +56,11 @@ def package_name(module: Module) -> str:
 
 
 def _for_python(only: list[str]) -> bool:
-    return not only or "python" in only
+    return selected(only, "python")
+
+
+def _has_opaque(fn: Function) -> bool:
+    return any(p.default_opaque for p in fn.params)
 
 
 def _cstr(text: str) -> str:
@@ -65,6 +72,57 @@ def _cstr(text: str) -> str:
 
 def _pyarg(name: str) -> str:
     return name + "_" if keyword.iskeyword(name) else name
+
+
+@dataclass(frozen=True)
+class _Caster:
+    """pybind11 conversion of one wire type (``model.value_kinds.WIRES``)."""
+
+    #: Type shown in signatures.
+    type_hint: str
+    #: Body of ``bool load(handle src, bool convert)``; sets ``v``, then uses ``{value}``.
+    load: str
+    #: Body of ``static handle cast(const T& src, ...)``; ``{wire}`` is the wire value.
+    cast: str
+    includes: tuple[str, ...] = ()
+
+
+_CASTERS = {
+    "date": _Caster(
+        type_hint="datetime.date",
+        includes=("<datetime.h>",),
+        load=(
+            "if (!PyDateTimeAPI) { PyDateTime_IMPORT; }\n"
+            "if (!PyDateTimeAPI || !PyDate_Check(src.ptr())) { PyErr_Clear(); return false; }\n"
+            "// datetime.datetime is a datetime.date: refuse it, its time would be lost.\n"
+            "if (PyDateTime_Check(src.ptr())) { return false; }\n"
+            "const int v = PyDateTime_GET_YEAR(src.ptr()) * 10000 +\n"
+            "              PyDateTime_GET_MONTH(src.ptr()) * 100 + PyDateTime_GET_DAY(src.ptr());\n"
+            "value = {value};\n"
+            "return true;"),
+        cast=(
+            "if (!PyDateTimeAPI) { PyDateTime_IMPORT; }\n"
+            "if (!PyDateTimeAPI) { return handle(); }\n"
+            "const int v = {wire};\n"
+            "return PyDate_FromDate(v / 10000, v / 100 % 100, v % 100);")),
+    "string": _Caster(
+        type_hint="str",
+        load=(
+            "if (!isinstance<str>(src)) { return false; }\n"
+            "const std::string v = src.cast<std::string>();\n"
+            "value = {value};\n"
+            "return true;"),
+        cast="return str({wire}).release();"),
+    "double": _Caster(
+        type_hint="float",
+        load=(
+            "if (!PyFloat_Check(src.ptr()) && !(convert && PyLong_Check(src.ptr()))) { return false; }\n"
+            "const double v = PyFloat_AsDouble(src.ptr());\n"
+            "if (v == -1.0 && PyErr_Occurred()) { PyErr_Clear(); return false; }\n"
+            "value = {value};\n"
+            "return true;"),
+        cast="return PyFloat_FromDouble({wire});"),
+}
 
 
 # ---------------------------------------------------------------------- view model
@@ -93,6 +151,11 @@ class _HeaderView:
     enums: list[tuple[str, str]] = field(default_factory=list)  # (function name, body)
     classes: list[_ClassView] = field(default_factory=list)
     functions: list[str] = field(default_factory=list)
+
+    @property
+    def empty(self) -> bool:
+        """Nothing to register: the source is a stub (it must exist, see ``outputs``)."""
+        return not (self.enums or self.classes or self.functions)
 
 
 class _Generator:
@@ -141,18 +204,6 @@ class _Generator:
             out.append(text)
         return out
 
-    @staticmethod
-    def has_opaque(fn: Function) -> bool:
-        return any(p.default_opaque for p in fn.params)
-
-    @staticmethod
-    def arities(fn: Function) -> list[int]:
-        required = 0
-        for i, p in enumerate(fn.params):
-            if p.default is None and not p.default_opaque:
-                required = i + 1
-        return list(range(required, len(fn.params) + 1))
-
     def policy(self, fn: Function, member: bool) -> str:
         t = fn.returns
         if t.ref in ("lvalue", "pointer") and self.handle_class(t) is not None:
@@ -193,11 +244,11 @@ class _Generator:
             # THREADSAFE members run without the GIL, so C++ worker threads they start
             # can call script overrides (which take the GIL) without deadlocking.
             tail.append("py::call_guard<py::gil_scoped_release>()")
-        if not self.has_opaque(fn):
+        if not _has_opaque(fn):
             parts = [f'"{name}"', self.fnptr(owner, fn, free), *self.arg_list(fn), *tail, doc]
             return [f"{method}({', '.join(parts)});"]
         lines = []
-        for n in self.arities(fn):
+        for n in arities(fn):
             parts = [f'"{name}"', self.lambda_call(owner, fn, n), *self.arg_list(fn, n), *tail, doc]
             lines.append(f"{method}({', '.join(parts)});")
         return lines
@@ -205,8 +256,8 @@ class _Generator:
     # ------------------------------------------------------------- enums
     def enum_code(self, enum: Enum, scope: str) -> str:
         py = naming.pascal(enum.exposed_name)
-        lines = [f'py::native_enum<{enum.qualname}>({scope}, "{py}", "enum.Enum", '
-                 f'{_cstr(docstring(enum.doc))})']
+        lines = [(f'py::native_enum<{enum.qualname}>({scope}, "{py}", "enum.Enum", '
+                 f'{_cstr(docstring(enum.doc))})')]
         for v in enum.values:
             doc = f", {_cstr(v.doc)}" if v.doc else ""
             lines.append(f'    .value("{v.name}", {enum.qualname}::{v.name}{doc})')
@@ -214,34 +265,12 @@ class _Generator:
         return "\n".join(lines)
 
     # ------------------------------------------------------------- classes
-    def virtuals(self, cls: Class) -> list[tuple[Function, str]]:
-        """Virtual methods the trampoline must override, most-derived first."""
-        out: list[tuple[Function, str]] = []
-        seen: set[tuple[str, tuple[str, ...], bool]] = set()
-        for owner_name in [cls.qualname, *cls.ancestors]:
-            owner = self.index.classes.get(owner_name)
-            if owner is None:
-                continue
-            for m in owner.methods:
-                if not m.virtual or m.kind == "static":
-                    continue
-                key = (m.name, tuple(p.type.cpp for p in m.params), m.const)
-                if key in seen:
-                    continue
-                seen.add(key)
-                if m.final:
-                    continue
-                if m.access == "private" and not m.pure:
-                    continue
-                out.append((m, owner_name))
-        return out
-
     def trampoline(self, cls: Class, tname: str) -> str:
         lines = [f"class {tname} : public {cls.qualname}, public py::trampoline_self_life_support",
                  "{", "public:", f"    using xsb_base = {cls.qualname};"]
         declared = False
         for ctor in cls.constructors:
-            counts = self.arities(ctor) if self.has_opaque(ctor) else [len(ctor.params)]
+            counts = arities(ctor) if _has_opaque(ctor) else [len(ctor.params)]
             for n in counts:
                 params = ctor.params[:n]
                 decl = ", ".join(f"{p.type.cpp} xsb_a{i}" for i, p in enumerate(params))
@@ -252,7 +281,7 @@ class _Generator:
                 declared = True
         if not declared:
             lines.append(f"    {tname}() = default;")
-        for i, (m, _owner) in enumerate(self.virtuals(cls)):
+        for i, (m, _owner) in enumerate(virtuals(cls, self.index)):
             decl = ", ".join(f"{p.type.cpp} xsb_a{j}" for j, p in enumerate(m.params))
             args = ", ".join(f"xsb_a{j}" for j in range(len(m.params)))
             const = " const" if m.const else ""
@@ -304,10 +333,10 @@ class _Generator:
                     continue
                 alias = view.trampoline and (cls.abstract or ctor.access == "protected")
                 init = "py::init_alias" if alias else "py::init"
-                counts = self.arities(ctor) if self.has_opaque(ctor) else [len(ctor.params)]
+                counts = arities(ctor) if _has_opaque(ctor) else [len(ctor.params)]
                 for n in counts:
                     types = ", ".join(p.type.cpp for p in ctor.params[:n])
-                    args = self.arg_list(ctor, n if self.has_opaque(ctor) else None)
+                    args = self.arg_list(ctor, n if _has_opaque(ctor) else None)
                     parts = [f"{init}<{types}>()", *args, _cstr(docstring(ctor.doc))]
                     out.append(f"cls.def({', '.join(parts)});")
         methods = [m for m in cls.methods if not m.override_only and _for_python(m.only)]
@@ -385,38 +414,17 @@ class _Generator:
         return [f'cls.def("{dunder}", {self.fnptr("", fn, free=True)}, py::is_operator(), {doc});']
 
     # ------------------------------------------------------------- module
-    def ordered_classes(self) -> list[Class]:
-        local = {c.qualname: c for c in self.module.classes
-                 if c.kind == "handle" and _for_python(c.only)}
-        done: list[str] = []
-
-        def visit(name: str, stack: tuple[str, ...]) -> None:
-            if name in done or name not in local or name in stack:
-                return
-            cls = local[name]
-            parent = name.rsplit("::", 1)[0] if "::" in name else ""
-            for dep in [*cls.effective_bases, parent]:
-                visit(dep, (*stack, name))
-            done.append(name)
-
-        for name in sorted(local):
-            visit(name, ())
-        return [local[n] for n in done]
-
     def registries(self) -> list[dict[str, str]]:
         out = []
         for cls in self.module.classes:
             if cls.kind != "handle" or not _for_python(cls.only):
                 continue
-            statics = {m.name: m for m in cls.methods if m.kind == "static"
-                       and not m.override_only}
-            for name, m in sorted(statics.items()):
-                if not name.startswith("register_") or not m.params:
-                    continue
-                unreg = "un" + name
-                if unreg in statics and len(statics[unreg].params) == 1:
-                    out.append({"cls": self.py_names[cls.qualname], "register": name,
-                                "unregister": unreg, "key": _pyarg(m.params[0].name)})
+            for r in registrations(cls):
+                if r.unregister is not None:
+                    out.append({"cls": self.py_names[cls.qualname],
+                                "register": r.register.name,
+                                "unregister": r.unregister.name,
+                                "key": _pyarg(r.register.params[0].name)})
         return out
 
     def casters(self) -> tuple[list[str], list[str]]:
@@ -430,17 +438,18 @@ class _Generator:
                 kind = kinds.get(cls.value_kind or "")
                 if kind is None:
                     continue
-                for inc in kind.python.includes:
+                caster = _CASTERS[kind.wire]
+                for inc in caster.includes:
                     if f"#include {inc}" not in includes:
                         includes.append(f"#include {inc}")
                 inc = f'#include "{cls.header}"'
                 if inc not in includes:
                     includes.append(inc)
                 nullable = has_invalid(cls)
-                hint = kind.python.type_hint + (" | None" if nullable else "")
+                hint = caster.type_hint + (" | None" if nullable else "")
                 t = cls.qualname
-                load = kind.python.load.replace("{T}", t)
-                cast = kind.python.cast.replace("{T}", t)
+                load = caster.load.replace("{value}", kind.unpack(t, "v"))
+                cast = caster.cast.replace("{wire}", kind.pack("src"))
                 none_load = (f"if (src.is_none()) {{ value = {t}(); return true; }}\n"
                              if nullable else "")
                 none_cast = "if (src.invalid()) { return none().release(); }\n" if nullable else ""
@@ -459,7 +468,7 @@ class _Generator:
                 hv = headers[enum.header]
                 hv.enums.append((f"xsb_enum_{naming.identifier(enum.qualname)}",
                                  self.enum_code(enum, "m")))
-        ordered = self.ordered_classes()
+        ordered = ordered_classes(module, "python")
         views = {c.qualname: self.class_view(c) for c in ordered}
         ext_hooks = self.extension_hooks()
         for view in views.values():
@@ -490,7 +499,7 @@ class _Generator:
                 "header.cpp.j2").render(ctx, h=hv)))
         top_enums = [name for hv in headers.values() for name, _ in hv.enums]
         files.append(GeneratedFile("cpp/module.cpp", env.get_template("module.cpp.j2").render(
-            ctx, headers=list(headers.values()), top_enums=top_enums,
+            ctx, headers=[hv for hv in headers.values() if not hv.empty], top_enums=top_enums,
             classes=list(views.values()), imports=[package_name(m) for m in self.index.imported],
             doc=docstring(module_doc(module)))))
         pkg_dir = "python/" + package_name(module).replace(".", "/")

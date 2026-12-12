@@ -36,6 +36,12 @@ def check_values_and_enums() -> None:
     assert d.next_weekday(dt.date(2026, 11, 27)) == dt.date(2026, 11, 30)
     assert d.next_weekday(dt.date(2026, 11, 27), lag=2) == dt.date(2026, 12, 2)
     assert d.next_weekday(None) is None  # invalid() <-> None
+    try:
+        d.next_weekday(dt.datetime(2026, 11, 27, 15, 30))  # would lose 15:30
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("expected TypeError")
     assert d.double_tenor("3M") == "6M"
     try:
         d.double_tenor("3Q")

@@ -40,6 +40,13 @@ def test_outputs_are_known_before_parsing(demo) -> None:  # type: ignore[no-unty
     assert sorted(PythonBackend().outputs(spec)) == sorted(f.path for f in files)
 
 
+def test_header_that_exposes_nothing_is_a_stub(demo) -> None:  # type: ignore[no-untyped-def]
+    module, index, _ = demo
+    files = {f.path: f.content for f in PythonBackend().generate(module, index, GenerateOptions())}
+    assert "#include" not in files["cpp/demo__demo_export_h.cpp"]
+    assert "demo_export_h" not in files["cpp/module.cpp"]
+
+
 def test_trampoline_and_registry(demo) -> None:  # type: ignore[no-untyped-def]
     module, index, _ = demo
     files = {f.path: f.content for f in PythonBackend().generate(module, index, GenerateOptions())}
