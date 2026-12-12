@@ -3,6 +3,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "demo/date.h"
@@ -55,6 +56,11 @@ class DEMO_EXPOSE circle final : public shape
 {
 public:
     explicit circle(double radius = 1.0, color_enum c = color_enum::BLUE);
+
+    /// Reads a radius such as "2.5".
+    /// @throws std::invalid_argument when @p text is not a number.
+    static ptr_const<circle> from_string(
+        std::string_view text, color_enum c = color_enum::BLUE);
 
     double      area() const override;
     std::string name() const override { return "circle"; }

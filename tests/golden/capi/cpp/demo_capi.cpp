@@ -203,7 +203,7 @@ int32_t demo_capi_version(void) { return XSIGMA_CAPI_VERSION; }
 const char* demo_headers_digest(const char* module)
 {
     if (module == nullptr) { return nullptr; }
-    if (std::strcmp(module, "Demo") == 0) { return "34f42bf8868b7459cd4efb805047aa773f4ffba81e0ea4f730fa50686a1e6c33"; }
+    if (std::strcmp(module, "Demo") == 0) { return "1534017c3cc1bb153588bbe85851483b0e6f6f692d9ee393e1a5afe39427fbcf"; }
     return nullptr;
 }
 const char* demo_last_error(void) { return xsigma_capi::last_error().c_str(); }
@@ -336,6 +336,23 @@ int32_t demo_circle_new__double_color_enum(double a0_radius, int32_t a1_c, xsigm
         auto v0 = static_cast<double>(a0_radius);
         auto v1 = static_cast<demo::color_enum>(a1_c);
         *xsigma_capi::out(result) = xsigma_capi::wrap(std::make_shared<demo::circle>(v0, v1));
+    });
+}
+
+int32_t demo_circle_from_string__string(const char* a0_text, xsigma_object** result)
+{
+    return xsigma_capi::guarded([&] {
+        std::string v0 = xsigma_capi::text(a0_text);
+        *xsigma_capi::out(result) = xsigma_capi::wrap(demo::circle::from_string(v0));
+    });
+}
+
+int32_t demo_circle_from_string__string_color_enum(const char* a0_text, int32_t a1_c, xsigma_object** result)
+{
+    return xsigma_capi::guarded([&] {
+        std::string v0 = xsigma_capi::text(a0_text);
+        auto v1 = static_cast<demo::color_enum>(a1_c);
+        *xsigma_capi::out(result) = xsigma_capi::wrap(demo::circle::from_string(v0, v1));
     });
 }
 

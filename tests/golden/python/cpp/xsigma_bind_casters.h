@@ -12,6 +12,8 @@
 #include <string>
 
 #include <datetime.h>
+#include <chrono>
+#include <cmath>
 #include "demo/date.h"
 
 namespace pybind11
@@ -22,13 +24,35 @@ template <>
 struct type_caster<demo::date>
 {
 public:
-    PYBIND11_TYPE_CASTER(demo::date, const_name("datetime.date | None"));
+    PYBIND11_TYPE_CASTER(demo::date, io_name("datetime.date | float | None", "datetime.date | None"));
 
     bool load(handle src, bool convert)
     {
         (void)convert;
         if (src.is_none()) { value = demo::date(); return true; }
         if (!PyDateTimeAPI) { PyDateTime_IMPORT; }
+        // A number is an Excel date, with the rules of the Excel backend: 1 is 1900-01-01,
+        // and 60 (1900-02-29) never existed. Numeric overloads are tried first.
+        if (!PyBool_Check(src.ptr()) && (PyFloat_Check(src.ptr()) || PyIndex_Check(src.ptr())))
+        {
+            if (!convert) { return false; }
+            const double x = PyFloat_AsDouble(src.ptr());
+            if (x == -1.0 && PyErr_Occurred()) { throw error_already_set(); }
+            if (!(x >= 1 && x < 2958466) || x == 60 || x != std::floor(x))
+            {
+                throw value_error(str(src).cast<std::string>() +
+                    " is not an Excel date: expected a whole number from 1 (1900-01-01) to "
+                    "2958465 (9999-12-31), except 60");
+            }
+            const std::chrono::year_month_day d{
+                std::chrono::sys_days{std::chrono::year{1899} / 12 / 31} +
+                std::chrono::days{static_cast<int>(x) - (x > 60 ? 1 : 0)}};
+            const int v = static_cast<int>(d.year()) * 10000 +
+                          static_cast<int>(static_cast<unsigned>(d.month())) * 100 +
+                          static_cast<int>(static_cast<unsigned>(d.day()));
+            value = demo::date(v / 10000, v / 100 % 100, v % 100);
+            return true;
+        }
         if (!PyDateTimeAPI || !PyDate_Check(src.ptr())) { PyErr_Clear(); return false; }
         // datetime.datetime is a datetime.date: refuse it, its time would be lost.
         if (PyDateTime_Check(src.ptr())) { return false; }

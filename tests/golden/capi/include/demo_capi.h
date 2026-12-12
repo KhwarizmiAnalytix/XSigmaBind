@@ -69,6 +69,10 @@ XSIGMA_CAPI_EXPORT int32_t demo_shape_set_color__color_enum(const xsigma_object*
 XSIGMA_CAPI_EXPORT int32_t demo_circle_new__void(xsigma_object** result);
 XSIGMA_CAPI_EXPORT int32_t demo_circle_new__double(double a0_radius, xsigma_object** result);
 XSIGMA_CAPI_EXPORT int32_t demo_circle_new__double_color_enum(double a0_radius, int32_t a1_c, xsigma_object** result);
+/* Reads a radius such as "2.5". Raises: std::invalid_argument when text is not a number. */
+XSIGMA_CAPI_EXPORT int32_t demo_circle_from_string__string(const char* a0_text, xsigma_object** result);
+/* Reads a radius such as "2.5". Raises: std::invalid_argument when text is not a number. */
+XSIGMA_CAPI_EXPORT int32_t demo_circle_from_string__string_color_enum(const char* a0_text, int32_t a1_c, xsigma_object** result);
 XSIGMA_CAPI_EXPORT int32_t demo_circle_area__void(const xsigma_object* self, double* result);
 XSIGMA_CAPI_EXPORT int32_t demo_circle_name__void(const xsigma_object* self, char** result);
 XSIGMA_CAPI_EXPORT int32_t demo_circle_radius__void(const xsigma_object* self, double* result);

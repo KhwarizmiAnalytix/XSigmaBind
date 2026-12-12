@@ -8,7 +8,7 @@ What an annotated C++ API looks like to the people who use it. How to annotate i
 | `bool`, integers, `double` | `bool`, `int`, `float` | `boolean`, `int` or `long`, `double` | `TRUE`/`FALSE`, number |
 | `std::string` | `str` | `String` | text |
 | enum | `enum.Enum` | `enum` | name of the value, in any case |
-| `VALUE(ymd)` | `datetime.date` | `LocalDate` | date (a number; format the cell) |
+| `VALUE(ymd)` | `datetime.date`; also takes an Excel date number | `LocalDate` | date (a number; format the cell) |
 | `VALUE(string)`, `VALUE(real)` | `str`, `float` | `String`, `double` | text, number |
 | other exposed class | class | class | text such as `circle:7` |
 | `std::optional<T>`, or a `VALUE` with `invalid()` | `None` when empty | `null` when empty | empty cell in, `#N/A` out |
@@ -21,6 +21,19 @@ What an annotated C++ API looks like to the people who use it. How to annotate i
 | `std::invalid_argument` | `ValueError` | `IllegalArgumentException` | `#VALUE!` |
 | `std::out_of_range` | `IndexError` | `IndexOutOfBoundsException` | `#VALUE!` |
 | other exceptions | `RuntimeError` | `NativeException` | `#VALUE!` |
+
+## Python
+
+```python
+DayCountFraction("ACT/360").fraction(date(2026, 1, 15), date(2026, 7, 15))
+BusinessDayConvention("FOLLOWING,GBLO").roll(46037, "3M")       # 46037: 2026-01-15 in Excel
+```
+
+- A class whose static `from_string` returns an object of that class can be constructed from the
+  text. Further parameters need a default: `DayCountFraction("BUS/252", calendar)`.
+- Where a date is expected, a number is an Excel date (1900 date system), as in the Excel add-in.
+  Dates are always returned as `datetime.date`. A number with a time of day (`46037.5`), or that
+  Excel has no date for, is a `ValueError`. `datetime.datetime` is a `TypeError`.
 
 ## Java
 

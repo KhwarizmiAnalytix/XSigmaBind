@@ -42,6 +42,7 @@ def check_values_and_enums() -> None:
         pass
     else:
         raise AssertionError("expected TypeError")
+    check_excel_dates()
     assert d.double_tenor("3M") == "6M"
     try:
         d.double_tenor("3Q")
@@ -51,7 +52,41 @@ def check_values_and_enums() -> None:
         raise AssertionError("expected ValueError")
 
 
+def check_excel_dates() -> None:
+    """A number is a date as Excel counts them; the same cases as in check_excel.py."""
+    for number in (46353, 46353.0):  # 2026-11-27, a Friday
+        assert d.next_weekday(number) == dt.date(2026, 11, 30)
+    assert d.next_weekday(1) == dt.date(1900, 1, 2)
+    assert d.next_weekday(59) == dt.date(1900, 3, 1)  # skips Excel's 1900-02-29
+    for bad in (0, 60, -1, 46353.5, 2958466, 20261127, float("nan"), float("inf")):
+        try:
+            d.next_weekday(bad)
+        except ValueError as exc:
+            assert "is not an Excel date" in str(exc), exc
+        else:
+            raise AssertionError(f"{bad} was accepted")
+    try:
+        d.next_weekday(True)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("expected TypeError")
+    signature = d.next_weekday.__doc__.splitlines()[0]
+    assert "datetime.date | float | None" in signature, signature
+    assert "float" not in signature.split("->")[1], signature
+
+
 def check_handles() -> None:
+    text = d.Circle("2.5")
+    assert type(text) is d.Circle and text.radius() == 2.5 and text.color is d.Color.BLUE
+    assert d.Circle("2.5", d.Color.RED).color is d.Color.RED
+    assert d.Circle.from_string("2.5") == text
+    try:
+        d.Circle("wide")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")
     c = d.Circle(2.0)
     assert c.color is d.Color.BLUE and c.radius() == 2.0
     assert abs(c.scaled_area() - 2 * c.area()) < 1e-12

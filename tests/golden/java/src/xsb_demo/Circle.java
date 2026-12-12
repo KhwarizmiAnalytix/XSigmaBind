@@ -10,12 +10,16 @@ public class Circle extends Shape {
     private static final java.lang.invoke.MethodHandle F2 =
             DemoLibrary.LIB.function("_circle_new__double_color_enum", "DIP");
     private static final java.lang.invoke.MethodHandle F3 =
-            DemoLibrary.LIB.function("_circle_area__void", "PP");
+            DemoLibrary.LIB.function("_circle_from_string__string", "PP");
     private static final java.lang.invoke.MethodHandle F4 =
-            DemoLibrary.LIB.function("_circle_name__void", "PP");
+            DemoLibrary.LIB.function("_circle_from_string__string_color_enum", "PIP");
     private static final java.lang.invoke.MethodHandle F5 =
-            DemoLibrary.LIB.function("_circle_radius__void", "PP");
+            DemoLibrary.LIB.function("_circle_area__void", "PP");
     private static final java.lang.invoke.MethodHandle F6 =
+            DemoLibrary.LIB.function("_circle_name__void", "PP");
+    private static final java.lang.invoke.MethodHandle F7 =
+            DemoLibrary.LIB.function("_circle_radius__void", "PP");
+    private static final java.lang.invoke.MethodHandle F8 =
             DemoLibrary.LIB.function("_circle_op_eq__circle", "PPP");
 
     public Circle() {
@@ -53,25 +57,31 @@ public class Circle extends Shape {
         super(handle);
     }
 
+    /**
+     * Reads a radius such as "2.5". Raises: std::invalid_argument when text is not a number.
+     */
+    public static Circle fromString(String text) {
+        try (io.xsigma.bind.Call xcall = DemoLibrary.LIB.call()) {
+            xcall.check((int) F3.invokeExact(xcall.in(text), xcall.out()));
+            return xcall.getObject(Circle.class, "demo::circle");
+        } catch (Throwable xerror) {
+            throw io.xsigma.bind.Call.failure(xerror);
+        }
+    }
+
+    /**
+     * Reads a radius such as "2.5". Raises: std::invalid_argument when text is not a number.
+     */
+    public static Circle fromString(String text, Color c) {
+        try (io.xsigma.bind.Call xcall = DemoLibrary.LIB.call()) {
+            xcall.check((int) F4.invokeExact(xcall.in(text), c.value(), xcall.out()));
+            return xcall.getObject(Circle.class, "demo::circle");
+        } catch (Throwable xerror) {
+            throw io.xsigma.bind.Call.failure(xerror);
+        }
+    }
+
     public double area() {
-        try (io.xsigma.bind.Call xcall = DemoLibrary.LIB.call()) {
-            xcall.check((int) F3.invokeExact(xcall.in(this), xcall.out()));
-            return xcall.getDouble();
-        } catch (Throwable xerror) {
-            throw io.xsigma.bind.Call.failure(xerror);
-        }
-    }
-
-    public String name() {
-        try (io.xsigma.bind.Call xcall = DemoLibrary.LIB.call()) {
-            xcall.check((int) F4.invokeExact(xcall.in(this), xcall.out()));
-            return xcall.getString();
-        } catch (Throwable xerror) {
-            throw io.xsigma.bind.Call.failure(xerror);
-        }
-    }
-
-    public double radius() {
         try (io.xsigma.bind.Call xcall = DemoLibrary.LIB.call()) {
             xcall.check((int) F5.invokeExact(xcall.in(this), xcall.out()));
             return xcall.getDouble();
@@ -80,9 +90,27 @@ public class Circle extends Shape {
         }
     }
 
+    public String name() {
+        try (io.xsigma.bind.Call xcall = DemoLibrary.LIB.call()) {
+            xcall.check((int) F6.invokeExact(xcall.in(this), xcall.out()));
+            return xcall.getString();
+        } catch (Throwable xerror) {
+            throw io.xsigma.bind.Call.failure(xerror);
+        }
+    }
+
+    public double radius() {
+        try (io.xsigma.bind.Call xcall = DemoLibrary.LIB.call()) {
+            xcall.check((int) F7.invokeExact(xcall.in(this), xcall.out()));
+            return xcall.getDouble();
+        } catch (Throwable xerror) {
+            throw io.xsigma.bind.Call.failure(xerror);
+        }
+    }
+
     public boolean equalTo(Circle other) {
         try (io.xsigma.bind.Call xcall = DemoLibrary.LIB.call()) {
-            xcall.check((int) F6.invokeExact(xcall.in(this), xcall.in(other), xcall.out()));
+            xcall.check((int) F8.invokeExact(xcall.in(this), xcall.in(other), xcall.out()));
             return xcall.getBool();
         } catch (Throwable xerror) {
             throw io.xsigma.bind.Call.failure(xerror);

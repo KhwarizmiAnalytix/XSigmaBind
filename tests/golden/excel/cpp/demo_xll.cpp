@@ -236,8 +236,27 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_5(const xsigma_xll::cell* a0, const
     });
 }
 
+// DEMO.CIRCLE.FROM_STRING
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_6(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
+{
+    return xsigma_xll::finish("DEMO.CIRCLE.FROM_STRING", [&]() -> xsigma_xll::table
+    {
+        switch (xsigma_xll::count({a0, a1}, {1, 2}))
+        {
+        case 1:
+        {
+            return xsigma_xll::result<std::shared_ptr<const demo::circle>>(demo::circle::from_string(xsigma_xll::argument<std::string>(a0, "text")));
+        }
+        default:
+        {
+            return xsigma_xll::result<std::shared_ptr<const demo::circle>>(demo::circle::from_string(xsigma_xll::argument<std::string>(a0, "text"), xsigma_xll::argument<demo::color_enum>(a1, "c")));
+        }
+        }
+    });
+}
+
 // DEMO.CIRCLE.AREA
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_6(const xsigma_xll::cell* object)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_7(const xsigma_xll::cell* object)
 {
     return xsigma_xll::finish("DEMO.CIRCLE.AREA", [&]() -> xsigma_xll::table
     {
@@ -247,7 +266,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_6(const xsigma_xll::cell* object)
 }
 
 // DEMO.CIRCLE.NAME
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_7(const xsigma_xll::cell* object)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_8(const xsigma_xll::cell* object)
 {
     return xsigma_xll::finish("DEMO.CIRCLE.NAME", [&]() -> xsigma_xll::table
     {
@@ -257,7 +276,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_7(const xsigma_xll::cell* object)
 }
 
 // DEMO.CIRCLE.RADIUS
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_8(const xsigma_xll::cell* object)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_9(const xsigma_xll::cell* object)
 {
     return xsigma_xll::finish("DEMO.CIRCLE.RADIUS", [&]() -> xsigma_xll::table
     {
@@ -267,7 +286,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_8(const xsigma_xll::cell* object)
 }
 
 // DEMO.CIRCLE.EQUAL_TO
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_9(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_10(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.CIRCLE.EQUAL_TO", [&]() -> xsigma_xll::table
     {
@@ -277,7 +296,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_9(const xsigma_xll::cell* object, c
 }
 
 // DEMO.HOLIDAY_SOURCE.IS_HOLIDAY
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_10(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_11(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.HOLIDAY_SOURCE.IS_HOLIDAY", [&]() -> xsigma_xll::table
     {
@@ -287,7 +306,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_10(const xsigma_xll::cell* object, 
 }
 
 // DEMO.WEEKEND_RULE.IS_WEEKEND
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_11(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_12(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.WEEKEND_RULE.IS_WEEKEND", [&]() -> xsigma_xll::table
     {
@@ -297,7 +316,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_11(const xsigma_xll::cell* object, 
 }
 
 // DEMO.EXCHANGE_CALENDAR.NEW
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_12()
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_13()
 {
     return xsigma_xll::finish("DEMO.EXCHANGE_CALENDAR.NEW", [&]() -> xsigma_xll::table
     {
@@ -306,7 +325,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_12()
 }
 
 // DEMO.EXCHANGE_CALENDAR.IS_HOLIDAY
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_13(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_14(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.EXCHANGE_CALENDAR.IS_HOLIDAY", [&]() -> xsigma_xll::table
     {
@@ -316,7 +335,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_13(const xsigma_xll::cell* object, 
 }
 
 // DEMO.EXCHANGE_CALENDAR.IS_WEEKEND
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_14(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_15(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.EXCHANGE_CALENDAR.IS_WEEKEND", [&]() -> xsigma_xll::table
     {
@@ -326,7 +345,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_14(const xsigma_xll::cell* object, 
 }
 
 // DEMO.EXCHANGE_CALENDAR.IS_BUSINESS_DAY
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_15(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_16(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.EXCHANGE_CALENDAR.IS_BUSINESS_DAY", [&]() -> xsigma_xll::table
     {
@@ -336,7 +355,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_15(const xsigma_xll::cell* object, 
 }
 
 // DEMO.EXCHANGE_CALENDAR.LABEL
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_16(const xsigma_xll::cell* object)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_17(const xsigma_xll::cell* object)
 {
     return xsigma_xll::finish("DEMO.EXCHANGE_CALENDAR.LABEL", [&]() -> xsigma_xll::table
     {
@@ -346,7 +365,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_16(const xsigma_xll::cell* object)
 }
 
 // DEMO.POINT.NEW
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_17(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_18(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
 {
     return xsigma_xll::finish("DEMO.POINT.NEW", [&]() -> xsigma_xll::table
     {
@@ -365,7 +384,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_17(const xsigma_xll::cell* a0, cons
 }
 
 // DEMO.POINT.ADD
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_18(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_19(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.POINT.ADD", [&]() -> xsigma_xll::table
     {
@@ -375,7 +394,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_18(const xsigma_xll::cell* object, 
 }
 
 // DEMO.POINT.NEGATE
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_19(const xsigma_xll::cell* object)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_20(const xsigma_xll::cell* object)
 {
     return xsigma_xll::finish("DEMO.POINT.NEGATE", [&]() -> xsigma_xll::table
     {
@@ -385,7 +404,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_19(const xsigma_xll::cell* object)
 }
 
 // DEMO.POINT.EQUAL_TO
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_20(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_21(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.POINT.EQUAL_TO", [&]() -> xsigma_xll::table
     {
@@ -395,7 +414,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_20(const xsigma_xll::cell* object, 
 }
 
 // DEMO.POINT.TO_STRING
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_21(const xsigma_xll::cell* object)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_22(const xsigma_xll::cell* object)
 {
     return xsigma_xll::finish("DEMO.POINT.TO_STRING", [&]() -> xsigma_xll::table
     {
@@ -405,7 +424,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_21(const xsigma_xll::cell* object)
 }
 
 // DEMO.POINT.NORM
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_22(const xsigma_xll::cell* object)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_23(const xsigma_xll::cell* object)
 {
     return xsigma_xll::finish("DEMO.POINT.NORM", [&]() -> xsigma_xll::table
     {
@@ -415,7 +434,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_22(const xsigma_xll::cell* object)
 }
 
 // DEMO.POINT.NORMP
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_23(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_24(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.POINT.NORMP", [&]() -> xsigma_xll::table
     {
@@ -425,7 +444,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_23(const xsigma_xll::cell* object, 
 }
 
 // DEMO.POINT.ORIGIN
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_24()
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_25()
 {
     return xsigma_xll::finish("DEMO.POINT.ORIGIN", [&]() -> xsigma_xll::table
     {
@@ -434,7 +453,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_24()
 }
 
 // DEMO.POINT.X
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_25(const xsigma_xll::cell* object)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_26(const xsigma_xll::cell* object)
 {
     return xsigma_xll::finish("DEMO.POINT.X", [&]() -> xsigma_xll::table
     {
@@ -444,7 +463,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_25(const xsigma_xll::cell* object)
 }
 
 // DEMO.POINT.Y
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_26(const xsigma_xll::cell* object)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_27(const xsigma_xll::cell* object)
 {
     return xsigma_xll::finish("DEMO.POINT.Y", [&]() -> xsigma_xll::table
     {
@@ -454,7 +473,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_26(const xsigma_xll::cell* object)
 }
 
 // DEMO.POINT.MAKE
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_27(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_28(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
 {
     return xsigma_xll::finish("DEMO.POINT.MAKE", [&]() -> xsigma_xll::table
     {
@@ -466,7 +485,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_27(const xsigma_xll::cell* a0, cons
 }
 
 // DEMO.SHAPE_REGISTRY.REGISTER_SHAPE
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_28(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_29(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
 {
     return xsigma_xll::finish("DEMO.SHAPE_REGISTRY.REGISTER_SHAPE", [&]() -> xsigma_xll::table
     {
@@ -476,7 +495,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_28(const xsigma_xll::cell* a0, cons
 }
 
 // DEMO.SHAPE_REGISTRY.UNREGISTER_SHAPE
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_29(const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_30(const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.SHAPE_REGISTRY.UNREGISTER_SHAPE", [&]() -> xsigma_xll::table
     {
@@ -486,7 +505,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_29(const xsigma_xll::cell* a0)
 }
 
 // DEMO.SHAPE_REGISTRY.IS_REGISTERED
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_30(const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_31(const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.SHAPE_REGISTRY.IS_REGISTERED", [&]() -> xsigma_xll::table
     {
@@ -495,7 +514,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_30(const xsigma_xll::cell* a0)
 }
 
 // DEMO.SHAPE_REGISTRY.FROM_STRING
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_31(const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_32(const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.SHAPE_REGISTRY.FROM_STRING", [&]() -> xsigma_xll::table
     {
@@ -504,7 +523,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_31(const xsigma_xll::cell* a0)
 }
 
 // DEMO.SHAPE_REGISTRY.NAMES
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_32()
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_33()
 {
     return xsigma_xll::finish("DEMO.SHAPE_REGISTRY.NAMES", [&]() -> xsigma_xll::table
     {
@@ -513,7 +532,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_32()
 }
 
 // DEMO.SHAPE_REGISTRY.TOTAL_AREA
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_33()
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_34()
 {
     return xsigma_xll::finish("DEMO.SHAPE_REGISTRY.TOTAL_AREA", [&]() -> xsigma_xll::table
     {
@@ -522,7 +541,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_33()
 }
 
 // DEMO.SHAPE_REGISTRY.TOTAL_AREA_PARALLEL
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_34(const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_35(const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.SHAPE_REGISTRY.TOTAL_AREA_PARALLEL", [&]() -> xsigma_xll::table
     {
@@ -531,7 +550,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_34(const xsigma_xll::cell* a0)
 }
 
 // DEMO.VECTOR_D.NEW
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_35(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_36(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
 {
     return xsigma_xll::finish("DEMO.VECTOR_D.NEW", [&]() -> xsigma_xll::table
     {
@@ -554,7 +573,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_35(const xsigma_xll::cell* a0, cons
 }
 
 // DEMO.VECTOR_D.SIZE
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_36(const xsigma_xll::cell* object)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_37(const xsigma_xll::cell* object)
 {
     return xsigma_xll::finish("DEMO.VECTOR_D.SIZE", [&]() -> xsigma_xll::table
     {
@@ -564,7 +583,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_36(const xsigma_xll::cell* object)
 }
 
 // DEMO.VECTOR_D.GET
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_37(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_38(const xsigma_xll::cell* object, const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.VECTOR_D.GET", [&]() -> xsigma_xll::table
     {
@@ -574,7 +593,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_37(const xsigma_xll::cell* object, 
 }
 
 // DEMO.VECTOR_D.SUM
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_38(const xsigma_xll::cell* object)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_39(const xsigma_xll::cell* object)
 {
     return xsigma_xll::finish("DEMO.VECTOR_D.SUM", [&]() -> xsigma_xll::table
     {
@@ -584,7 +603,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_38(const xsigma_xll::cell* object)
 }
 
 // DEMO.CHECK_HOLIDAY
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_39(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_40(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
 {
     return xsigma_xll::finish("DEMO.CHECK_HOLIDAY", [&]() -> xsigma_xll::table
     {
@@ -593,7 +612,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_39(const xsigma_xll::cell* a0, cons
 }
 
 // DEMO.DOUBLE_TENOR
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_40(const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_41(const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.DOUBLE_TENOR", [&]() -> xsigma_xll::table
     {
@@ -602,7 +621,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_40(const xsigma_xll::cell* a0)
 }
 
 // DEMO.NEXT_WEEKDAY
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_41(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_42(const xsigma_xll::cell* a0, const xsigma_xll::cell* a1)
 {
     return xsigma_xll::finish("DEMO.NEXT_WEEKDAY", [&]() -> xsigma_xll::table
     {
@@ -621,7 +640,7 @@ XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_41(const xsigma_xll::cell* a0, cons
 }
 
 // DEMO.TOTAL_AREA
-XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_42(const xsigma_xll::cell* a0)
+XSIGMA_XLL_EXPORT xsigma_xll::cell* demo_xll_43(const xsigma_xll::cell* a0)
 {
     return xsigma_xll::finish("DEMO.TOTAL_AREA", [&]() -> xsigma_xll::table
     {
@@ -642,43 +661,44 @@ const std::vector<function_info>& functions()
         {"demo_xll_3", "DEMO.SHAPE.SCALED_AREA", "Area multiplied by a factor; calls the virtual area() from C++.", false, false, {{"shape", "Object made by another cell: shape."}, {"factor", "(optional) Scale factor."}}},
         {"demo_xll_4", "DEMO.SHAPE.COLOR", "", false, false, {{"shape", "Object made by another cell: shape."}}},
         {"demo_xll_5", "DEMO.CIRCLE.NEW", "New object: circle.", false, false, {{"radius", "(optional)"}, {"c", "(optional) One of RED, GREEN, BLUE."}}},
-        {"demo_xll_6", "DEMO.CIRCLE.AREA", "", false, false, {{"circle", "Object made by another cell: circle."}}},
-        {"demo_xll_7", "DEMO.CIRCLE.NAME", "", false, false, {{"circle", "Object made by another cell: circle."}}},
-        {"demo_xll_8", "DEMO.CIRCLE.RADIUS", "", false, false, {{"circle", "Object made by another cell: circle."}}},
-        {"demo_xll_9", "DEMO.CIRCLE.EQUAL_TO", "", false, false, {{"circle", "Object made by another cell: circle."}, {"other", "other"}}},
-        {"demo_xll_10", "DEMO.HOLIDAY_SOURCE.IS_HOLIDAY", "", false, false, {{"holiday_source", "Object made by another cell: holiday_source."}, {"d", "d"}}},
-        {"demo_xll_11", "DEMO.WEEKEND_RULE.IS_WEEKEND", "", false, false, {{"weekend_rule", "Object made by another cell: weekend_rule."}, {"d", "d"}}},
-        {"demo_xll_12", "DEMO.EXCHANGE_CALENDAR.NEW", "New object: exchange_calendar.", false, false, {}},
-        {"demo_xll_13", "DEMO.EXCHANGE_CALENDAR.IS_HOLIDAY", "", false, false, {{"exchange_calendar", "Object made by another cell: exchange_calendar."}, {"d", "d"}}},
-        {"demo_xll_14", "DEMO.EXCHANGE_CALENDAR.IS_WEEKEND", "", false, false, {{"exchange_calendar", "Object made by another cell: exchange_calendar."}, {"d", "d"}}},
-        {"demo_xll_15", "DEMO.EXCHANGE_CALENDAR.IS_BUSINESS_DAY", "", false, false, {{"exchange_calendar", "Object made by another cell: exchange_calendar."}, {"d", "d"}}},
-        {"demo_xll_16", "DEMO.EXCHANGE_CALENDAR.LABEL", "", false, false, {{"exchange_calendar", "Object made by another cell: exchange_calendar."}}},
-        {"demo_xll_17", "DEMO.POINT.NEW", "New object: point.", false, false, {{"x", "(optional)"}, {"y", "(optional)"}}},
-        {"demo_xll_18", "DEMO.POINT.ADD", "", false, false, {{"point", "Object made by another cell: point."}, {"o", "o"}}},
-        {"demo_xll_19", "DEMO.POINT.NEGATE", "", false, false, {{"point", "Object made by another cell: point."}}},
-        {"demo_xll_20", "DEMO.POINT.EQUAL_TO", "", false, false, {{"point", "Object made by another cell: point."}, {"arg0", "arg0"}}},
-        {"demo_xll_21", "DEMO.POINT.TO_STRING", "", false, false, {{"point", "Object made by another cell: point."}}},
-        {"demo_xll_22", "DEMO.POINT.NORM", "", false, false, {{"point", "Object made by another cell: point."}}},
-        {"demo_xll_23", "DEMO.POINT.NORMP", "", false, false, {{"point", "Object made by another cell: point."}, {"p", "p"}}},
-        {"demo_xll_24", "DEMO.POINT.ORIGIN", "", false, false, {}},
-        {"demo_xll_25", "DEMO.POINT.X", "", false, false, {{"point", "Object made by another cell: point."}}},
-        {"demo_xll_26", "DEMO.POINT.Y", "", false, false, {{"point", "Object made by another cell: point."}}},
-        {"demo_xll_27", "DEMO.POINT.MAKE", "New object: point with these values; the others keep their default.", false, false, {{"x", "(optional)"}, {"y", "(optional)"}}},
-        {"demo_xll_28", "DEMO.SHAPE_REGISTRY.REGISTER_SHAPE", "", false, false, {{"key", "key"}, {"value", "value"}}},
-        {"demo_xll_29", "DEMO.SHAPE_REGISTRY.UNREGISTER_SHAPE", "", false, false, {{"key", "key"}}},
-        {"demo_xll_30", "DEMO.SHAPE_REGISTRY.IS_REGISTERED", "", false, false, {{"key", "key"}}},
-        {"demo_xll_31", "DEMO.SHAPE_REGISTRY.FROM_STRING", "", false, false, {{"key", "key"}}},
-        {"demo_xll_32", "DEMO.SHAPE_REGISTRY.NAMES", "", false, false, {}},
-        {"demo_xll_33", "DEMO.SHAPE_REGISTRY.TOTAL_AREA", "Sum of the areas of every registered shape (calls into scripts).", false, false, {}},
-        {"demo_xll_34", "DEMO.SHAPE_REGISTRY.TOTAL_AREA_PARALLEL", "Same sum, computed on threads C++ worker threads (THREADSAFE: no GIL held).", true, false, {{"threads", "threads"}}},
-        {"demo_xll_35", "DEMO.VECTOR_D.NEW", "New object: vector_d.", false, false, {{"n", "(optional)"}, {"value", "(optional)"}}},
-        {"demo_xll_36", "DEMO.VECTOR_D.SIZE", "", false, false, {{"vector_d", "Object made by another cell: vector_d."}}},
-        {"demo_xll_37", "DEMO.VECTOR_D.GET", "", false, false, {{"vector_d", "Object made by another cell: vector_d."}, {"i", "i"}}},
-        {"demo_xll_38", "DEMO.VECTOR_D.SUM", "", false, false, {{"vector_d", "Object made by another cell: vector_d."}}},
-        {"demo_xll_39", "DEMO.CHECK_HOLIDAY", "Takes a base-class reference: any derived object (C++ or script) is accepted.", false, false, {{"source", "source"}, {"d", "d"}}},
-        {"demo_xll_40", "DEMO.DOUBLE_TENOR", "Doubles the count of a tenor (\"3M\" -> \"6M\").", false, false, {{"t", "t"}}},
-        {"demo_xll_41", "DEMO.NEXT_WEEKDAY", "The next weekday after d, shifted by lag extra days when given.", false, false, {{"d", "d"}, {"lag", "(optional)"}}},
-        {"demo_xll_42", "DEMO.TOTAL_AREA", "Sum of the areas of shapes.", false, false, {{"shapes", "shapes"}}},
+        {"demo_xll_6", "DEMO.CIRCLE.FROM_STRING", "Reads a radius such as \"2.5\". Raises: std::invalid_argument when text is not a number.", false, false, {{"text", "text"}, {"c", "(optional) One of RED, GREEN, BLUE."}}},
+        {"demo_xll_7", "DEMO.CIRCLE.AREA", "", false, false, {{"circle", "Object made by another cell: circle."}}},
+        {"demo_xll_8", "DEMO.CIRCLE.NAME", "", false, false, {{"circle", "Object made by another cell: circle."}}},
+        {"demo_xll_9", "DEMO.CIRCLE.RADIUS", "", false, false, {{"circle", "Object made by another cell: circle."}}},
+        {"demo_xll_10", "DEMO.CIRCLE.EQUAL_TO", "", false, false, {{"circle", "Object made by another cell: circle."}, {"other", "other"}}},
+        {"demo_xll_11", "DEMO.HOLIDAY_SOURCE.IS_HOLIDAY", "", false, false, {{"holiday_source", "Object made by another cell: holiday_source."}, {"d", "d"}}},
+        {"demo_xll_12", "DEMO.WEEKEND_RULE.IS_WEEKEND", "", false, false, {{"weekend_rule", "Object made by another cell: weekend_rule."}, {"d", "d"}}},
+        {"demo_xll_13", "DEMO.EXCHANGE_CALENDAR.NEW", "New object: exchange_calendar.", false, false, {}},
+        {"demo_xll_14", "DEMO.EXCHANGE_CALENDAR.IS_HOLIDAY", "", false, false, {{"exchange_calendar", "Object made by another cell: exchange_calendar."}, {"d", "d"}}},
+        {"demo_xll_15", "DEMO.EXCHANGE_CALENDAR.IS_WEEKEND", "", false, false, {{"exchange_calendar", "Object made by another cell: exchange_calendar."}, {"d", "d"}}},
+        {"demo_xll_16", "DEMO.EXCHANGE_CALENDAR.IS_BUSINESS_DAY", "", false, false, {{"exchange_calendar", "Object made by another cell: exchange_calendar."}, {"d", "d"}}},
+        {"demo_xll_17", "DEMO.EXCHANGE_CALENDAR.LABEL", "", false, false, {{"exchange_calendar", "Object made by another cell: exchange_calendar."}}},
+        {"demo_xll_18", "DEMO.POINT.NEW", "New object: point.", false, false, {{"x", "(optional)"}, {"y", "(optional)"}}},
+        {"demo_xll_19", "DEMO.POINT.ADD", "", false, false, {{"point", "Object made by another cell: point."}, {"o", "o"}}},
+        {"demo_xll_20", "DEMO.POINT.NEGATE", "", false, false, {{"point", "Object made by another cell: point."}}},
+        {"demo_xll_21", "DEMO.POINT.EQUAL_TO", "", false, false, {{"point", "Object made by another cell: point."}, {"arg0", "arg0"}}},
+        {"demo_xll_22", "DEMO.POINT.TO_STRING", "", false, false, {{"point", "Object made by another cell: point."}}},
+        {"demo_xll_23", "DEMO.POINT.NORM", "", false, false, {{"point", "Object made by another cell: point."}}},
+        {"demo_xll_24", "DEMO.POINT.NORMP", "", false, false, {{"point", "Object made by another cell: point."}, {"p", "p"}}},
+        {"demo_xll_25", "DEMO.POINT.ORIGIN", "", false, false, {}},
+        {"demo_xll_26", "DEMO.POINT.X", "", false, false, {{"point", "Object made by another cell: point."}}},
+        {"demo_xll_27", "DEMO.POINT.Y", "", false, false, {{"point", "Object made by another cell: point."}}},
+        {"demo_xll_28", "DEMO.POINT.MAKE", "New object: point with these values; the others keep their default.", false, false, {{"x", "(optional)"}, {"y", "(optional)"}}},
+        {"demo_xll_29", "DEMO.SHAPE_REGISTRY.REGISTER_SHAPE", "", false, false, {{"key", "key"}, {"value", "value"}}},
+        {"demo_xll_30", "DEMO.SHAPE_REGISTRY.UNREGISTER_SHAPE", "", false, false, {{"key", "key"}}},
+        {"demo_xll_31", "DEMO.SHAPE_REGISTRY.IS_REGISTERED", "", false, false, {{"key", "key"}}},
+        {"demo_xll_32", "DEMO.SHAPE_REGISTRY.FROM_STRING", "", false, false, {{"key", "key"}}},
+        {"demo_xll_33", "DEMO.SHAPE_REGISTRY.NAMES", "", false, false, {}},
+        {"demo_xll_34", "DEMO.SHAPE_REGISTRY.TOTAL_AREA", "Sum of the areas of every registered shape (calls into scripts).", false, false, {}},
+        {"demo_xll_35", "DEMO.SHAPE_REGISTRY.TOTAL_AREA_PARALLEL", "Same sum, computed on threads C++ worker threads (THREADSAFE: no GIL held).", true, false, {{"threads", "threads"}}},
+        {"demo_xll_36", "DEMO.VECTOR_D.NEW", "New object: vector_d.", false, false, {{"n", "(optional)"}, {"value", "(optional)"}}},
+        {"demo_xll_37", "DEMO.VECTOR_D.SIZE", "", false, false, {{"vector_d", "Object made by another cell: vector_d."}}},
+        {"demo_xll_38", "DEMO.VECTOR_D.GET", "", false, false, {{"vector_d", "Object made by another cell: vector_d."}, {"i", "i"}}},
+        {"demo_xll_39", "DEMO.VECTOR_D.SUM", "", false, false, {{"vector_d", "Object made by another cell: vector_d."}}},
+        {"demo_xll_40", "DEMO.CHECK_HOLIDAY", "Takes a base-class reference: any derived object (C++ or script) is accepted.", false, false, {{"source", "source"}, {"d", "d"}}},
+        {"demo_xll_41", "DEMO.DOUBLE_TENOR", "Doubles the count of a tenor (\"3M\" -> \"6M\").", false, false, {{"t", "t"}}},
+        {"demo_xll_42", "DEMO.NEXT_WEEKDAY", "The next weekday after d, shifted by lag extra days when given.", false, false, {{"d", "d"}, {"lag", "(optional)"}}},
+        {"demo_xll_43", "DEMO.TOTAL_AREA", "Sum of the areas of shapes.", false, false, {{"shapes", "shapes"}}},
     };
     return all;
 }

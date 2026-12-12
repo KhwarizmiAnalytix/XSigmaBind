@@ -85,14 +85,39 @@ class _Caster:
     #: Body of ``static handle cast(const T& src, ...)``; ``{wire}`` is the wire value.
     cast: str
     includes: tuple[str, ...] = ()
+    #: Type shown for arguments, when more is accepted than is returned.
+    argument_hint: str = ""
 
 
 _CASTERS = {
     "date": _Caster(
         type_hint="datetime.date",
-        includes=("<datetime.h>",),
+        argument_hint="datetime.date | float",
+        includes=("<datetime.h>", "<chrono>", "<cmath>"),
         load=(
             "if (!PyDateTimeAPI) { PyDateTime_IMPORT; }\n"
+            "// A number is an Excel date, with the rules of the Excel backend: 1 is 1900-01-01,\n"
+            "// and 60 (1900-02-29) never existed. Numeric overloads are tried first.\n"
+            "if (!PyBool_Check(src.ptr()) && (PyFloat_Check(src.ptr()) || PyIndex_Check(src.ptr())))\n"
+            "{\n"
+            "    if (!convert) { return false; }\n"
+            "    const double x = PyFloat_AsDouble(src.ptr());\n"
+            "    if (x == -1.0 && PyErr_Occurred()) { throw error_already_set(); }\n"
+            "    if (!(x >= 1 && x < 2958466) || x == 60 || x != std::floor(x))\n"
+            "    {\n"
+            "        throw value_error(str(src).cast<std::string>() +\n"
+            "            \" is not an Excel date: expected a whole number from 1 (1900-01-01) to \"\n"
+            "            \"2958465 (9999-12-31), except 60\");\n"
+            "    }\n"
+            "    const std::chrono::year_month_day d{\n"
+            "        std::chrono::sys_days{std::chrono::year{1899} / 12 / 31} +\n"
+            "        std::chrono::days{static_cast<int>(x) - (x > 60 ? 1 : 0)}};\n"
+            "    const int v = static_cast<int>(d.year()) * 10000 +\n"
+            "                  static_cast<int>(static_cast<unsigned>(d.month())) * 100 +\n"
+            "                  static_cast<int>(static_cast<unsigned>(d.day()));\n"
+            "    value = {value};\n"
+            "    return true;\n"
+            "}\n"
             "if (!PyDateTimeAPI || !PyDate_Check(src.ptr())) { PyErr_Clear(); return false; }\n"
             "// datetime.datetime is a datetime.date: refuse it, its time would be lost.\n"
             "if (PyDateTime_Check(src.ptr())) { return false; }\n"
@@ -324,6 +349,30 @@ class _Generator:
         view.members = self.members(cls, view)
         return view
 
+    def from_string_constructor(self, cls: Class) -> list[str]:
+        """A class whose ``from_string`` makes an object of that class is also constructed
+        from the text: ``DayCountFraction("ACT/360")``."""
+        q = cls.qualname
+        out = []
+        for m in cls.methods:
+            t = m.returns
+            shared = t.category == "shared_ptr" and not t.ref and t.args[0].name == q
+            if m.name != "from_string" or m.kind != "static" or not _for_python(m.only) \
+                    or _has_opaque(m) or not (shared or (t.category == "record" and t.name == q)) \
+                    or not m.params or m.params[0].type.category not in ("string", "string_view") \
+                    or any(p.default is None for p in m.params[1:]):
+                continue
+            decl = ", ".join(f"{p.type.cpp} xsb_a{i}" for i, p in enumerate(m.params))
+            fwd = ", ".join(f"std::forward<{p.type.cpp}>(xsb_a{i})"
+                            for i, p in enumerate(m.params))
+            make = f"{q}::from_string({fwd})"
+            if shared:  # Python has no const objects
+                make = f"std::const_pointer_cast<{q}>({make})"
+            parts = [f"py::init([]({decl}) {{ return {make}; }})", *self.arg_list(m),
+                     _cstr(docstring(m.doc))]
+            out.append(f"cls.def({', '.join(parts)});")
+        return out
+
     def members(self, cls: Class, view: _ClassView) -> list[str]:
         q = cls.qualname
         out: list[str] = []
@@ -339,6 +388,7 @@ class _Generator:
                     args = self.arg_list(ctor, n if _has_opaque(ctor) else None)
                     parts = [f"{init}<{types}>()", *args, _cstr(docstring(ctor.doc))]
                     out.append(f"cls.def({', '.join(parts)});")
+        out += self.from_string_constructor(cls)
         methods = [m for m in cls.methods if not m.override_only and _for_python(m.only)]
         names = {m.name for m in methods}
         setters = {m.name: m for m in methods if m.name.startswith("set_") and len(m.params) == 1}
@@ -446,7 +496,11 @@ class _Generator:
                 if inc not in includes:
                     includes.append(inc)
                 nullable = has_invalid(cls)
-                hint = caster.type_hint + (" | None" if nullable else "")
+                none_hint = " | None" if nullable else ""
+                hint = f'const_name("{caster.type_hint}{none_hint}")'
+                if caster.argument_hint:
+                    hint = (f'io_name("{caster.argument_hint}{none_hint}", '
+                            f'"{caster.type_hint}{none_hint}")')
                 t = cls.qualname
                 load = caster.load.replace("{value}", kind.unpack(t, "v"))
                 cast = caster.cast.replace("{wire}", kind.pack("src"))
@@ -599,7 +653,7 @@ _CASTER = """template <>
 struct type_caster<{T}>
 {{
 public:
-    PYBIND11_TYPE_CASTER({T}, const_name("{hint}"));
+    PYBIND11_TYPE_CASTER({T}, {hint});
 
     bool load(handle src, bool convert)
     {{

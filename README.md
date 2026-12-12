@@ -79,6 +79,25 @@ it finds (`llvm-config`, Homebrew, the Xcode toolchain, `/usr/lib/llvm-*`,
      fix: mark datetime::day_count_context DATETIME_EXPOSE or DATETIME_HIDE the member
    ```
 
+## Install a library's Python package on this machine
+
+With the repositories side by side, in the Python environment that will use them:
+
+```bash
+pip install -e "./XsigmaBind[build]"                          # once
+pip install --no-build-isolation ./DateTime/bindings          # import khwarizmi.datetime
+pip install --no-build-isolation ./Market/bindings \
+    -C cmake.define.MARKET_DATETIME_SOURCE_DIR=$PWD/DateTime \
+    -C cmake.define.MARKET_NUMERICALS_SOURCE_DIR=$PWD/Numericals
+```
+
+It needs a C++20 compiler and LLVM (see libclang above). Only the build tools come from PyPI.
+Run the same command again after changing the C++. Install a library after the ones it uses, and
+again when they change. `pip uninstall khwarizmi-datetime` removes it.
+
+To install on another machine with the same system and Python version, build a wheel:
+`pip wheel --no-build-isolation --no-deps ./DateTime/bindings -w dist`, then `pip install` that file.
+
 ## Package a library
 
 `xsigma-bind init <repo>` writes `<repo>/bindings/`: `xsigma-bind.toml`, which describes the
@@ -90,7 +109,7 @@ languages = ["python", "java", "excel"]   # also: "capi"
 ```
 
 ```bash
-pip wheel ./bindings --no-deps -w dist                       # Python
+pip wheel --no-build-isolation --no-deps ./bindings -w dist   # Python
 
 cmake -S bindings -B build -DCMAKE_BUILD_TYPE=Release        # Java, Excel, C
 cmake --build build --target DateTime_java                   # or DateTime_excel, DateTime_capi

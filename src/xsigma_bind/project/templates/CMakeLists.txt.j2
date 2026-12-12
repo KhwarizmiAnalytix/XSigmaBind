@@ -2,7 +2,8 @@
 #
 # Language bindings of {{ c.target }}, built and packaged on their own:
 {% if "python" in c.languages %}
-#   pip wheel ./bindings --no-deps -w dist
+#   pip install -e "<XsigmaBind>[build]"                (once)
+#   pip install --no-build-isolation ./bindings
 # To debug a script, start this interpreter in a C++ debugger instead of `python`:
 #   cmake -S bindings -B build-debug -DCMAKE_BUILD_TYPE=Debug -DBINDINGS_LANGUAGES=python
 #   cmake --build build-debug --target {{ c.interpreter }}

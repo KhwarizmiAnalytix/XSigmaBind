@@ -86,7 +86,9 @@ void xsb_define_demo__circle(py::module_& m)
 {
     auto cls = py::reinterpret_borrow<xsb_class_demo__circle>(m.attr("Circle"));
     cls.def(py::init<double, demo::color_enum>(), py::arg("radius") = 1.0, py::arg("c") = demo::color_enum::BLUE, "");
+    cls.def(py::init([](std::string_view xsb_a0, demo::color_enum xsb_a1) { return std::const_pointer_cast<demo::circle>(demo::circle::from_string(std::forward<std::string_view>(xsb_a0), std::forward<demo::color_enum>(xsb_a1))); }), py::arg("text"), py::arg("c") = demo::color_enum::BLUE, R"xsbdoc(Reads a radius such as "2.5". Raises: std::invalid_argument when text is not a number.)xsbdoc");
     cls.def("__eq__", static_cast<bool (demo::circle::*)(const demo::circle&) const>(&demo::circle::operator==), py::arg("other"), py::is_operator(), "");
+    cls.def_static("from_string", static_cast<std::shared_ptr<const demo::circle> (*)(std::string_view, demo::color_enum)>(&demo::circle::from_string), py::arg("text"), py::arg("c") = demo::color_enum::BLUE, R"xsbdoc(Reads a radius such as "2.5". Raises: std::invalid_argument when text is not a number.)xsbdoc");
     cls.def("area", static_cast<double (demo::circle::*)() const>(&demo::circle::area), "");
     cls.def("name", static_cast<std::string (demo::circle::*)() const>(&demo::circle::name), "");
     cls.def("radius", static_cast<double (demo::circle::*)() const>(&demo::circle::radius), "");

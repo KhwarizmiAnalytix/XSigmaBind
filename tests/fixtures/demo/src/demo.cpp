@@ -68,6 +68,17 @@ std::string tenor::to_string() const
 
 circle::circle(double radius, color_enum c) : shape(c), radius_(radius) {}
 
+ptr_const<circle> circle::from_string(std::string_view text, color_enum c)
+{
+    std::size_t  used = 0;
+    const double r    = std::stod(std::string(text), &used);
+    if (used != text.size())
+    {
+        throw std::invalid_argument("not a radius: " + std::string(text));
+    }
+    return std::make_shared<const circle>(r, c);
+}
+
 double circle::area() const
 {
     return 3.14159265358979323846 * radius_ * radius_;

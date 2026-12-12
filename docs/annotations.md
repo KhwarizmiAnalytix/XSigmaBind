@@ -81,7 +81,7 @@ parse.
 | `real` | `T()`, `T(double)`, `double value()` | `float` |
 
 `ymd` refuses a `datetime.datetime` argument (`TypeError`), because its time would be lost;
-pass `x.date()`. If the C++ class has an `hour()`, the build warns that a time of day is
+pass `x.date()`. In Python it also accepts a number, as an Excel date. If the C++ class has an `hour()`, the build warns that a time of day is
 dropped when C++ returns the value.
 
 If the class also has `bool invalid() const`, an invalid value maps to `None`. Missing
